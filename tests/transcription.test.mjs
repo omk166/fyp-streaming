@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTranscription } from '../transcription.js';
+import { createTranscription, createCallBudget } from '../transcription.js';
 import { exportTranscript } from '../client/transcription.js';
 import { createLocalSpeech, speechProblem } from '../client/local-speech.js';
 
@@ -96,6 +96,73 @@ test('a participant leaving while finishing does not block the end', () => {
     f.peers.delete(f.guest); f.room.memberLeft(f.guest.id);
     assert.equal(f.room.snapshot().phase, 'idle');
   } finally { f.room.dispose(); }
+});
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('captions are shared only once corrected, with earlier captions as context', async () => {
+  const calls = [];
+  const corrector = { model: 'small-model', correct: (text, options) => new Promise(resolve => calls.push({ text, options, resolve })) };
+  const f = fixture({ corrector });
+  const shared = () => f.events.filter(e => e.event === 'transcriptSegment').map(e => e.data.text);
+  try {
+    f.start();
+    assert.deepEqual(f.room.snapshot().correction, { model: 'small-model' }, 'pages can tell people their text goes to Gemini');
+    f.room.text(f.guest, { ...f.text(0, 'سنناقش اليوم'), language: 'apc_Arab', continues: true });
+    f.room.text(f.owner, { ...f.text(0, 'قطة المشروع'), language: 'made-up' });
+    await tick();
+    assert.deepEqual(shared(), [], 'nothing is shown before Gemini answers');
+    assert.deepEqual(f.room.snapshot().segments, [], 'not to people who join meanwhile either');
+    assert.deepEqual(calls[0].options, { language: 'apc_Arab', continues: true, speaker: 'Speaker 1', context: [] });
+    assert.deepEqual(calls[1].options, { language: 'auto', continues: false, speaker: 'Speaker 2', context: [{ speaker: 'Speaker 1', text: 'سنناقش اليوم' }] });
+    assert.ok(!JSON.stringify(calls).includes('Guest'), 'names are not sent');
+    calls[1].resolve({ text: 'خطة المشروع', changed: true });
+    calls[0].resolve({ text: 'سنناقش اليوم', changed: false, kept: 'timeout' });
+    await tick();
+    assert.deepEqual(shared(), ['خطة المشروع', 'سنناقش اليوم'], 'the corrected text; the recognized text when the correction failed');
+    assert.ok(!f.events.some(e => JSON.stringify(e.data).includes('قطة')), 'the recognized version of a corrected caption is never sent');
+    assert.deepEqual(f.room.snapshot().segments.map(s => s.text), ['سنناقش اليوم', 'خطة المشروع']);
+
+    // Gemini's request limit: captions are shared as recognized, without waiting, until the time Gemini gives.
+    f.room.text(f.owner, f.text(1, 'one'));
+    calls[2].resolve({ text: 'one', changed: false, kept: 'Gemini 429: quota', retryAfterMs: 20000 }); await tick();
+    f.room.text(f.owner, f.text(2, 'two'));
+    assert.equal(calls.length, 3, 'no calls while paused');
+    assert.deepEqual(shared().slice(-2), ['one', 'two']);
+    assert.match(f.events.find(e => e.event === 'transcriptionWarning').data.message, /request limit/);
+  } finally { f.room.dispose(); }
+});
+
+test('stop waits for corrections on their way, and one from an earlier session is dropped', async () => {
+  const calls = [];
+  const f = fixture({ corrector: { model: 'm', correct: () => new Promise(resolve => calls.push(resolve)) } });
+  try {
+    f.start(); const id = f.room.snapshot().id;
+    f.room.text(f.owner, f.text(0, 'last words'));
+    f.room.stop(f.owner, id); f.room.flushed(f.owner, id); f.room.flushed(f.guest, id);
+    assert.equal(f.room.snapshot().phase, 'finishing', 'the last caption is still being corrected');
+    calls[0]({ text: 'Last words.', changed: true }); await tick();
+    assert.equal(f.room.snapshot().phase, 'idle');
+    assert.deepEqual(f.room.snapshot().segments.map(s => s.text), ['Last words.']);
+
+    f.start(); f.room.text(f.owner, f.text(0, 'old')); f.room.beforeJoin(); f.start();
+    calls[1]({ text: 'Old.', changed: true }); await tick();
+    assert.ok(!f.events.some(e => e.event === 'transcriptSegment' && /old/i.test(e.data.text)));
+  } finally { f.room.dispose(); }
+});
+
+test('the call budget spaces calls to the per-minute limit and skips captions that would wait too long', () => {
+  let t = 0; const budget = createCallBudget(2, () => t);
+  assert.deepEqual([budget.take(), budget.take()], [0, 0]);
+  assert.equal(budget.take(), Infinity, 'the next free call is a minute away');
+  t = 58000; assert.equal(budget.take(), 2000, 'waits for the oldest call to leave the minute');
+  t = 60500; assert.equal(budget.take(), 0);
+  assert.equal(createCallBudget(0).take(), 0, '0 means no limit');
+});
+
+test('without a corrector nothing is sent anywhere and pages are told so', () => {
+  const f = fixture();
+  try { f.start(); f.room.text(f.owner, f.text()); assert.equal(f.room.snapshot().correction, null); } finally { f.room.dispose(); }
 });
 
 test('local speech client: WAV upload, language hint and service problems', async () => {

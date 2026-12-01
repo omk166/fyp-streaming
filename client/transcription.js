@@ -11,6 +11,8 @@ export function exportTranscript(segments, format) {
     : `[${timestamp(s.start)}] ${s.username}: ${s.text}`).join('\n');
 }
 
+export const correctionNotice = model => `Before captions are shown, the meeting server sends the recognized text to Google Gemini (${model}) to fix misheard words, with the last few captions as context and speakers as “Speaker 1”, “Speaker 2”, not names. On Gemini’s free tier, Google may use this text to improve its products.`;
+
 // Speech waiting for this computer's recognizer: 120 windows is about six minutes of continuous speech
 // (each 4 s window brings 3 s of new speech).
 const MAX_QUEUE = 120;
@@ -27,6 +29,9 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
     $('transcriptionService').textContent = health.status === 'ready' ? `Speech recognized on this computer: ${health.model} (${health.device}).${health.languageHints === false ? ' This model detects the language itself, so the language choice does not change it.' : ''}`
       : health.status === 'unknown' || !speech ? 'Speech is recognized on each participant’s own computer.' : speechProblem(health, speech.url, location.origin);
     $('transcriptionConsentNote').textContent = health.status === 'unknown' || health.status === 'ready' || !speech ? '' : speechProblem(health, speech.url, location.origin);
+    // The meeting server sends the text to Google to correct it: say so wherever people decide or watch.
+    const corrected = current.correction ? correctionNotice(current.correction.model) : '';
+    for (const note of ['transcriptionCorrection', 'transcriptionConsentCorrection']) { $(note).textContent = corrected; $(note).hidden = !corrected; }
     $('transcriptionStart').hidden = !owner || active || pending || finishing;
     $('transcriptionStart').disabled = !state.joined || !globalThis.AudioWorkletNode;
     $('transcriptionStop').hidden = !owner || (!active && !pending && !finishing);
@@ -64,7 +69,8 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
         // Overlapping windows repeat about a second of speech; show each word once.
         const { text, joined } = merger.add(recognized, { seq: job.seq, overlapSamples: job.overlapSamples, continues: job.continues });
         const end = job.offset + job.duration, start = Math.min(joined ? job.offset + job.overlapSamples / 16 : job.offset, end - 100);
-        if (text) await rpc('transcriptionText', { id: job.id, seq: job.seq, offset: start, duration: end - start, text });
+        // continues: the speaker was still talking at the cut, so the server's corrector leaves the last sentence open.
+        if (text) await rpc('transcriptionText', { id: job.id, seq: job.seq, offset: start, duration: end - start, text, language: job.language, continues: job.continues });
       } catch (error) {
         merger.reset();
         if (!controller.signal.aborted && job.id === current.id && current.phase !== 'idle') warning(`Some speech could not be transcribed: ${error.message}.`);
@@ -117,15 +123,19 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
       if (current.id === id && state.joined) rpc('transcriptionFailed', { id }).catch(() => {});
     } finally { if (token === generation) starting = false; }
   }
-  function segment(entry) {
-    if (segments.has(entry.id)) return;
-    segments.set(entry.id, entry);
-    if (segments.size > 2000) segments.delete(segments.keys().next().value);
-    const list = $('transcript'); list.replaceChildren();
+  function draw() {
+    const list = $('transcript'), following = list.scrollHeight - list.scrollTop - list.clientHeight < 40; list.replaceChildren();
     for (const s of [...segments.values()].sort((a, b) => a.start - b.start)) {
       const p = document.createElement('p'); p.dir = 'auto'; p.textContent = `[${timestamp(s.start)}] ${s.username}: ${s.text}`; list.append(p);
     }
-    list.scrollTop = list.scrollHeight; render();
+    if (following) list.scrollTop = list.scrollHeight;
+    render();
+  }
+  function segment(entry) {
+    if (segments.has(entry.id)) return;
+    segments.set(entry.id, { ...entry });
+    if (segments.size > 2000) segments.delete(segments.keys().next().value);
+    draw();
   }
   function update(next) {
     if (next.id && next.id !== current.id) { segments.clear(); $('transcript').replaceChildren(); $('transcriptionWarning').textContent = ''; }

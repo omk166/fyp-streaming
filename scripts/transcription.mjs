@@ -29,10 +29,22 @@ const speech = createServer(async (req, res) => {
   res.end(JSON.stringify({ text: `مرحبا hello ${requests}` }));
 });
 await new Promise(resolve => speech.listen(0, '127.0.0.1', resolve));
+// A fake Gemini (same REST shape): it answers "Hello," for "hello". Pages should only ever receive the corrected text;
+// windows that run on are cut mid-sentence, so the server also drops the comma Gemini put at the cut ("Hello").
+const geminiRequests = [];
+const gemini = createServer(async (req, res) => {
+  const chunks = []; for await (const chunk of req) chunks.push(chunk);
+  const body = JSON.parse(Buffer.concat(chunks)); geminiRequests.push({ key: req.headers['x-goog-api-key'], text: body.contents[0].parts[0].text });
+  const caption = body.contents[0].parts[0].text.split('Caption to correct')[1].replace(/^[^:]*: /, '');
+  res.setHeader('Content-Type', 'application/json');
+  res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: caption.replace('hello', 'Hello,') }] } }] }));
+});
+await new Promise(resolve => gemini.listen(0, '127.0.0.1', resolve));
 try {
   app = spawn(process.execPath, ['server.js'], { env: { ...process.env,
     HOST: '127.0.0.1', PORT: '3197', MEDIA_PORT: '41997', SCREEN_PEN: '0', AUTH_DB_PATH: join(temp, 'auth.sqlite'),
-    LOCAL_SPEECH_URL: `http://127.0.0.1:${speech.address().port}` }, stdio: ['ignore', 'pipe', 'pipe'] });
+    LOCAL_SPEECH_URL: `http://127.0.0.1:${speech.address().port}`,
+    GEMINI_API_KEY: 'test-key', GEMINI_API_URL: `http://127.0.0.1:${gemini.address().port}`, CAPTION_CORRECTION: 'on' }, stdio: ['ignore', 'pipe', 'pipe'] });
   app.stdout.on('data', data => { logs += data; }); app.stderr.on('data', data => { logs += data; });
   for (let i = 0; i < 100; i++) {
     if (await fetch(base + '/health').then(r => r.ok).catch(() => false)) break;
@@ -48,9 +60,13 @@ try {
     page.on('pageerror', e => errors.push(e.message));
     // Record what each page sends to the meeting server: text only, never audio.
     await page.addInitScript(() => {
-      window.sentToServer = [];
+      window.sentToServer = []; window.captionsReceived = [];
       const NativeSocket = WebSocket;
       window.WebSocket = class extends NativeSocket {
+        constructor(...args) {
+          super(...args);
+          this.addEventListener('message', ({ data }) => { try { const m = JSON.parse(data); if (m.event === 'transcriptSegment') window.captionsReceived.push(m.data.text); } catch {} });
+        }
         send(raw) { const { method, data } = JSON.parse(raw); window.sentToServer.push({ method, keys: Object.keys(data || {}) }); return super.send(raw); }
       };
     });
@@ -68,20 +84,30 @@ try {
   await hostPage.locator('#transcriptionStart').click();
   await guestPage.locator('#transcriptionConsent').waitFor({ state: 'visible' });
   assert.equal(requests, 0, 'no audio is recognized before everyone agrees');
+  assert.match(await guestPage.locator('#transcriptionConsentCorrection').textContent(), /Google Gemini \(gemini-3\.5-flash-lite\)/, 'people are told before they agree');
   await guestPage.locator('#transcriptionDecline').click();
   await statusIs(hostPage, 'stopped');
   assert.equal(requests, 0);
 
   await hostPage.locator('#transcriptionStart').click();
   await guestPage.locator('#transcriptionAllow').click();
-  for (const page of [hostPage, guestPage]) await page.waitForFunction(() => document.querySelector('#transcript').textContent.includes('مرحبا hello'), undefined, { timeout: 20000 });
+  // Captions arrive already corrected by Gemini; the recognized version never reaches the pages.
+  for (const page of [hostPage, guestPage]) await page.waitForFunction(() => document.querySelector('#transcript').textContent.includes('مرحبا Hello'), undefined, { timeout: 20000 });
+  for (const page of [hostPage, guestPage]) {
+    const received = await page.evaluate(() => window.captionsReceived);
+    assert.ok(received.length && !received.some(text => text.includes('hello')), `only corrected captions: ${received}`);
+  }
+  assert.match(await hostPage.locator('#transcriptionCorrection').textContent(), /Google Gemini/);
+  assert.ok(geminiRequests.every(r => r.key === 'test-key'));
+  assert.ok(geminiRequests.some(r => /Earlier in the meeting[^]*Speaker 1: /.test(r.text)), 'earlier captions go to Gemini as context');
+  assert.ok(!geminiRequests.some(r => /Guest|Test room owner/.test(r.text)), 'names are not sent to Gemini');
   assert.ok(requests > 0);
   assert.deepEqual([...origins], [base], 'pages call the local service directly');
   assert.deepEqual([...languages], ['auto']);
   await hostPage.waitForFunction(() => document.querySelector('#transcriptionService').textContent.includes('fake-omniASR'));
   assert.match(await hostPage.locator('#transcriptionService').textContent(), /language choice does not change it/);
   const downloading = hostPage.waitForEvent('download'); await hostPage.locator('#transcript-txt').click();
-  const download = await downloading; assert.match(await readFile(await download.path(), 'utf8'), /مرحبا hello/);
+  const download = await downloading; assert.match(await readFile(await download.path(), 'utf8'), /مرحبا Hello/);
 
   // Withdrawal stops recognition at once.
   await guestPage.locator('#controls [data-panel-open=captions]').click(); await guestPage.locator('#transcriptionWithdraw').click();
@@ -93,7 +119,7 @@ try {
   await guestPage.locator('#transcriptionLanguage').selectOption('apc_Arab');
   await hostPage.locator('#transcriptionStart').click(); await guestPage.locator('#transcriptionAllow').click();
   await statusIs(guestPage, 'active');
-  await hostPage.waitForFunction(() => document.querySelector('#transcript').textContent.includes('مرحبا hello'), undefined, { timeout: 20000 });
+  await hostPage.waitForFunction(() => document.querySelector('#transcript').textContent.toLowerCase().includes('مرحبا hello'), undefined, { timeout: 20000 });
   await hostPage.locator('#transcriptionStop').click();
   for (const page of [hostPage, guestPage]) await statusIs(page, 'stopped');
   assert.ok(languages.has('apc_Arab'), 'each participant’s language hint reaches their own recognizer');
@@ -105,10 +131,11 @@ try {
   }
   assert.ok((await hostPage.evaluate(() => window.sentToServer)).some(m => m.method === 'transcriptionText'));
   assert.deepEqual(errors, []);
-  console.log('Transcription UI passed: local service status, consent, local recognition, text-only relay, export, withdrawal, normal stop, call continuity.');
+  console.log('Transcription UI passed: local service status, consent, local recognition, text-only relay, Gemini correction with context, export, withdrawal, normal stop, call continuity.');
 } finally {
   await browser?.close();
   if (app && app.exitCode === null) { const exited = new Promise(resolve => app.once('exit', resolve)); app.kill(); await exited; }
   await new Promise(resolve => speech.close(resolve));
+  await new Promise(resolve => gemini.close(resolve));
   await rm(temp, { recursive: true, force: true });
 }

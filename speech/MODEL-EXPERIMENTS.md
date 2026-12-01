@@ -312,6 +312,158 @@ too disturbed to use.
   than a microphone. It says nothing yet about Lebanese dialect, real voices, room noise or mixed
   Arabic/English speech. Those need real recordings with reference transcripts.
 
+## Gemini clean-up after recognition (26 Nov)
+
+**Question:** can a small text model fix Omnilingual's mistakes after recognition? The recognizer
+itself can't be prompted. LLM 1B accepts only the language hint, and the package's "context
+examples" (audio clips with their correct text) work only with `omniASR_LLM_7B_ZS`, which is far
+too big for the laptop. So the experiment adds a text step after recognition instead.
+
+**How it works** (`transcript-correction.js`): the joined text goes to a small Gemini model with
+fixed instructions: fix only words that are clearly wrong in context, add punctuation and standard
+spelling, and keep the language, the dialect (never turn Lebanese into Modern Standard Arabic) and
+the Arabic/English mixing. No translating, rephrasing or adding content; leave a word when unsure.
+The request also names the language hint and can carry a list of names and terms. Only text is
+sent, never audio. Thinking is set to `minimal` (no thinking tokens were billed). The original text
+is kept if Gemini fails, takes longer than 8 s, or changes more than half the words.
+
+**Models.** `gemini-2.5-flash` and `gemini-2.5-flash-lite` answered 404 "no longer available to
+new users", so the two current small models were compared: `gemini-3.1-flash-lite` and
+`gemini-3.5-flash-lite`, both on the free tier.
+
+**Test sets.** The Arabic recording from 25 Nov, recognized by LLM 1B (`arb_Arab`) through the
+running speech service with white noise added at 10, 5 and 0 dB (`scripts/speech-windows.mjs`), to
+get more errors. Also the saved 25 Nov runs (LLM 1B `apc_Arab` and no hint, LLM 300M), the English
+run, and both reference texts fed in as if they were recognized (to check that correct text is left
+alone). 10 sets × 2 models × 3 runs, scored with `scripts/merge-windows.mjs --correct`.
+
+| Input (word errors before) | 3.1 Flash-Lite after | 3.5 Flash-Lite after |
+| --- | --- | --- |
+| LLM 1B, no noise (3.1%) | 3.1% (2 of 3 answered) | 3.1% |
+| LLM 1B, noise 10 dB (6.3%) | **3.1%** ×3 | 6.3% ×3 |
+| LLM 1B, noise 5 dB (6.3%) | 6.3% ×3 | 6.3%, **3.1%**, 6.3% |
+| LLM 1B, noise 0 dB (28.1%) | **6.3%** (1 of 3 answered) | **6.3%** ×3 |
+| LLM 1B `apc_Arab` (3.1%) | 6.3% (2 of 3 answered) | 6.3% ×2 (third: 503 busy) |
+| LLM 1B no hint (3.1%) | 6.3% (2 of 3 answered) | 6.3% ×3 |
+| LLM 300M (3.1%) | 6.3% ×3 | 6.3% ×3 |
+| Arabic reference text (0%) | 0% ×3 | 0% ×3 |
+| LLM 1B English (0%) | 0% (2 of 3 answered) | 0% ×3 |
+| English reference text (0%) | 0% ×3 | 0% ×3 |
+| **Calls that timed out (8 s)** | **7 of 30** | 0 of 30 (one 503) |
+| Answer time, answered calls | 0.7–2.1 s | 1.0–5.7 s |
+
+Over the seven Arabic recognitions, 17 word errors (7.6%) went down to about 12 (5.4%) with 3.1
+Flash-Lite and 13 (5.8%) with 3.5 Flash-Lite, counting only answered calls.
+
+- **Big help when recognition is bad.** At 0 dB, LLM 1B wrote "كمناقش قطة", "ارجل", "الخهم",
+  "فكال", "فكرا". Gemini rebuilt the sentence and brought word errors from 28.1% down to 6.3%. The
+  two words left are ones the window join had dropped, which no text step can bring back for sure.
+- **Correct text is left alone,** in Arabic and English. No run changed a correct word in the
+  reference texts, so the "rewrites the speaker" risk didn't show up here.
+- **The small 3.1% → 6.3% losses are one repeated choice.** In those inputs the window join had
+  dropped ملاحظاتكم ("your notes"), leaving "وإرسال إلى الفريق". Gemini made the gap grammatical
+  as "وإرساله إلى الفريق" ("and send **it** to the team"). The meaning stays close, but the
+  scorer counts a second wrong word. On the 5 dB input, 3.5 Flash-Lite filled the gap with
+  "ملاحظاتهم" ("their notes") in 2 of 4 tries (one in a first trial run) instead.
+- **Similar-sounding words are fixed when the context is clear:** قطة/خفف → خطة, ملاحقات →
+  ملاحظاتكم.
+- **Speed and reliability.** A separate test sent one live-sized sentence 15 times to each model
+  (interleaved, 30 s limit). 3.1 Flash-Lite: median 1.0 s, but 3 of 15 calls took 11.9 s, 18.6 s
+  and over 30 s, matching the 7 of 30 timeouts above. 3.5 Flash-Lite: median 0.9 s, slowest 6.4 s,
+  all 15 answered. Every answer fixed قطة → خطة. Live, the raw text would be shown first and
+  replaced when the correction arrives, so a slow call costs only that one correction. **3.5
+  Flash-Lite is the more reliable choice and stays the default** (`DEFAULT_CORRECTION_MODEL`),
+  for about $0.015 per hour of speech more than 3.1 on the paid tier.
+- **The Mac sleeping looks like a slow API.** The first full run had calls that "took" 35–432 s.
+  The macOS power log showed the laptop asleep with the lid closed at those times; even a local
+  test server's 2 s timeout fired after 185 s. The runs above were made with the lid open under
+  `caffeinate -i`. A live meeting keeps the Mac awake, so this only affects unattended tests.
+- **Limits:** one synthetic voice and one 32-word passage (noise added artificially), the whole
+  22 s passage corrected in one call (live use would send one pause-to-pause piece at a time), and
+  a scorer that ignores punctuation and spelling variants, so punctuation and hamza fixes don't
+  show in the numbers. Free-tier requests may be used by Google to improve its products (paid-tier
+  requests are not), which matters for real meeting content.
+
+**Cost** (Google's prices, checked 26 Nov 2026). One call costs about 190 input tokens of fixed
+instructions plus the text, and Arabic output is about 2 tokens per word. One hour of continuous
+speech in pause-to-pause pieces (about 450 calls, 5,000 words) is about 95,000 input and 10,000
+output tokens.
+
+| Model | Free tier | Paid: input / output per million tokens | Paid, per hour of speech |
+| --- | --- | --- | --- |
+| `gemini-3.1-flash-lite` | free (data may be used by Google) | $0.25 / $1.50 | about $0.04 |
+| `gemini-3.5-flash-lite` | free (data may be used by Google) | $0.30 / $2.50 | about $0.055 |
+
+## Gemini correction in the live meeting (1 Dec)
+
+**Goal:** captions as close to real time as possible, corrected with the earlier conversation as
+context. So the meeting server does not wait for a pause: it corrects **each caption piece as it
+arrives** (one 4 s window, about 3 s of new speech), with 3.5 Flash-Lite, the fastest reliable model
+above.
+
+**How it works** (`transcription.js`, `transcript-correction.js`):
+
+1. The page sends the recognized piece with its language choice and whether the speaker was still
+   talking at the cut (`continues`).
+2. The server holds the piece and sends Gemini the piece plus the earlier captions of the meeting as
+   context (up to 8 lines / 800 characters, about the last 20–30 s, corrected where Gemini has
+   answered). Speakers appear as "Speaker 1", "Speaker 2", never by name.
+3. When the answer comes back (about 0.65 s), the server shares only the corrected caption. The
+   recognized version is never sent to the pages. (First version, same day: the recognized caption
+   was shown at once and replaced by the correction; changed at the user's request to show only the
+   corrected one.)
+4. Stopping transcription waits for corrections still on their way, so the last captions are in
+   the transcript.
+5. If the speaker was still talking, the request says the last sentence goes on in the next caption,
+   and any full stop or comma Gemini still puts at the cut is removed (it wrote "شكراً. لكم").
+6. Failure, a 4 s timeout or a big rewrite shares the caption as recognized, so no speech is lost.
+   Gemini's free tier limits calls per minute, so the server spaces its calls to
+   `CAPTION_CORRECTION_RPM` (default 15, for the whole server). A piece that would wait more than 2 s
+   for a call is shared as recognized. A 429 answer pauses correction for the time Gemini gives
+   (`retryDelay`), else a minute. On a paid key the same setting caps spending: 60 calls a minute is
+   at most about $0.90 an hour.
+7. Before anyone agrees to transcription, the consent dialog says the text goes to Google Gemini,
+   with the model name, and that on the free tier Google may use it.
+
+**Test:** `scripts/merge-windows.mjs --correct --live` replays the saved window sets the way the
+server does, one piece every 3 s (the pace of a live speaker). It ran with context (every earlier
+piece: at most 7 in this passage, so the 8-line cap changes nothing) and with none, twice each, on the four noise sets (3.5 Flash-Lite, free tier,
+`data/transcription-test/correction-live.log`). The last no-context run at 0 dB lost its network
+(every call "fetch failed") and is left out. The first runs predate the comma removal (step 5), which
+the scorer ignores anyway.
+
+| Input (word errors before) | Piece by piece, with context | Piece by piece, no context | Whole passage at once (26 Nov) |
+| --- | --- | --- | --- |
+| No noise (3.1%) | 3.1%, **0.0%** | 3.1%, 3.1% | 3.1% |
+| 10 dB (6.3%) | 6.3%, 6.3% | 6.3%, **3.1%** | 6.3% |
+| 5 dB (6.3%) | **3.1%**, **3.1%** | **3.1%**, **3.1%** | 6.3%, 3.1%, 6.3% |
+| 0 dB (28.1%) | **15.6%**, **15.6%** | 18.8% | **6.3%** |
+| Time per piece | median 0.65 s; of 58 answered, one took 1.9 s, the rest under 1.2 s | median 0.63 s, all under 1.5 s | 1.0–5.7 s per passage |
+
+- **Close to real time:** correction adds about 0.5–1.2 s before a caption appears (114 answered
+  pieces; slowest 1.9 s). One call failed after 3.5 s (network).
+- **Context helps most when recognition is bad.** At 0 dB, context brought word errors to 15.6% in
+  both runs against 18.8% without. On cleaner input the two are within one word of each other.
+- **Piece by piece is weaker than the whole passage** at 0 dB (15.6% against 6.3%). A piece is
+  corrected before the rest of its sentence exists, so Gemini cannot use what comes after it. This
+  is the price of real-time captions; correcting each finished sentence a second time at the pause
+  would recover it, at about twice the calls.
+- **The free tier refused some calls:** 9 of the 120 answered or refused calls got 429 "quota
+  exceeded" at one call every 3 s (20 a minute). Those pieces stayed as recognized. Hence the
+  default budget of 15 a minute. The exact limit is shown for each key at https://ai.dev/rate-limit.
+  With several people talking, more pieces stay as recognized on the free tier; a paid key with
+  `CAPTION_CORRECTION_RPM=0` corrects every piece.
+- **Cost on the paid tier** (estimate): about 250 tokens of instructions, up to about 300 of context
+  and 30 of caption per call; 1,200 calls per hour of continuous speech is about 0.7 million input
+  and 40,000 output tokens, **about $0.30 per hour of continuous speech** with 3.5 Flash-Lite. A
+  meeting has silences, so the real cost is lower. The free tier costs nothing.
+- **Checked in the browser** (`npm run test:transcription-ui`, with a fake Gemini server): the
+  consent dialog names Gemini; both pages receive only corrected captions (never the recognized
+  version); earlier captions go to Gemini as context; names don't; the TXT download has the
+  corrected text.
+- **Limits:** the same synthetic voice and 32-word passage as above, one speaker, so context from
+  other speakers was not tested.
+
 ## Files changed
 
 | File | Change |
@@ -326,6 +478,18 @@ too disturbed to use.
 | `client/transcription.js` | joins each window's text before sending it; caption time spans only the new part; queue of 120 windows |
 | `scripts/merge-windows.mjs` | new: joins `benchmark.py --save` output like the page and scores it (word and character error rate, Arabic-aware normalization; reference text or a `.txt` file) |
 | `tests/speech-buffer.test.mjs`, `tests/transcript-merge.test.mjs`, `scripts/transcription.mjs` | tests for the windows and the joining |
+| `transcript-correction.js` | new (26 Nov): optional Gemini clean-up of recognized text; keeps the original on failure, timeout or a big rewrite. Not used by the meeting yet |
+| `scripts/speech-windows.mjs` | new: cuts a WAV into the page's windows, optionally adds seeded white noise, recognizes them with the running service, saves `--save`-format JSON |
+| `scripts/merge-windows.mjs` | `--correct`, `--language`, `--model`, `--glossary`: also scores the Gemini-corrected text |
+| `tests/transcript-correction.test.mjs` | new: request contents and the keep-the-original rules, with a fake Gemini |
+| `.env.example` | `GEMINI_API_KEY` (optional) |
+| `transcription.js` | 1 Dec: holds each caption until Gemini corrects it (earlier captions as context) and shares only the corrected text, or the recognized text if correction fails; Stop waits for corrections; per-minute call budget (`createCallBudget`); 429 pause |
+| `transcript-correction.js` | 1 Dec: context as speaker lines, `continues` (leave the sentence open, drop punctuation at the cut), `retryAfterMs` from 429 answers, `api` option for tests |
+| `server.js` | 1 Dec: turns correction on when `GEMINI_API_KEY` is set (`CAPTION_CORRECTION_MODEL`, `CAPTION_CORRECTION_RPM`, `CAPTION_CORRECTION=off`); 4 s timeout |
+| `client/transcription.js`, `public/index.html` | 1 Dec: send language and `continues`; keep the reader's scroll position; Gemini notice in the consent dialog and the captions panel |
+| `scripts/merge-windows.mjs` | 1 Dec: `--live`, `--context-lines`, `--every`: piece-by-piece correction as the server does it |
+| `tests/transcription.test.mjs`, `tests/transcript-correction.test.mjs`, `scripts/transcription.mjs` | 1 Dec: correction wiring, context, call budget, 429, browser check with a fake Gemini |
+| `README.md` | 1 Dec: caption correction settings |
 
 ## Reproducing
 
@@ -361,6 +525,17 @@ node scripts/merge-windows.mjs $D/arabic-1B.json $D/arabic-msa.txt
 
 (The recording used here was made from the same sentences with punctuation, which only changes the
 pauses.)
+
+Gemini clean-up (needs `GEMINI_API_KEY` in `.env` and `npm run speech` running; from the
+repository root, lid open):
+
+```sh
+D=data/transcription-test
+node scripts/speech-windows.mjs $D/arabic-msa.wav $D/arabic-noise-0.json --language arb_Arab --snr 0
+node --env-file=.env scripts/merge-windows.mjs $D/arabic-noise-0.json $D/arabic-msa.txt --correct --language arb_Arab --model gemini-3.1-flash-lite
+# piece by piece, as the meeting server does it (0 for no context)
+node --env-file=.env scripts/merge-windows.mjs $D/arabic-noise-0.json $D/arabic-msa.txt --correct --live --context-lines 8 --language arb_Arab
+```
 
 Live test, with the service started on port 8766 (`npm run speech -- --port 8766`):
 

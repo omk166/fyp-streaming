@@ -10,13 +10,23 @@ import * as mediasoup from 'mediasoup';
 import { createAuth } from './auth.js';
 import { createRoomAccess } from './rooms.js';
 import { createRoomRecording } from './recording.js';
-import { createTranscription } from './transcription.js';
+import { createTranscription, createCallBudget } from './transcription.js';
+import { createCorrector, DEFAULT_CORRECTION_MODEL } from './transcript-correction.js';
 import { createWhiteboard } from './whiteboard.js';
 import { privateMessage } from './chat.js';
 import { createAudioTest } from './audio-test.js';
 // Transcription runs on each participant's computer; pages send audio to this local speech service
 // (speech/service.py) and only text to this server. Override for tests or a non-default port.
 const speechService = new URL(process.env.LOCAL_SPEECH_URL || 'http://127.0.0.1:8765').origin;
+// Recognized text is corrected by Gemini when GEMINI_API_KEY is set (CAPTION_CORRECTION=off turns it off).
+// Participants are told before they agree to transcription. GEMINI_API_URL is for tests only.
+const correctionModel = process.env.CAPTION_CORRECTION_MODEL || DEFAULT_CORRECTION_MODEL;
+const corrector = process.env.GEMINI_API_KEY && process.env.CAPTION_CORRECTION !== 'off' ? { model: correctionModel,
+  // Captions wait for their correction, so a slow answer is given up after 4 s (answered pieces took 0.5-1.9 s).
+  correct: createCorrector({ apiKey: process.env.GEMINI_API_KEY, model: correctionModel, timeoutMs: 4000, ...(process.env.GEMINI_API_URL ? { api: process.env.GEMINI_API_URL } : {}) }) } : null;
+// Gemini's free tier allows few calls a minute per model; set CAPTION_CORRECTION_RPM=0 on a paid key for no limit.
+const correctionBudget = createCallBudget(Number(process.env.CAPTION_CORRECTION_RPM ?? 15));
+console.log(corrector ? `Captions are corrected with ${correctionModel}.` : 'Caption correction is off (set GEMINI_API_KEY to turn it on).');
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 3000);
@@ -45,7 +55,7 @@ async function getRoom(id) {
     const room = { router: await worker.createRouter({ mediaCodecs }), peers: new Set(), activeSpeaker: null, board: { strokes: [], index: new Map(), points: 0, frozen: new Map() } };
     room.whiteboard = createWhiteboard();
     room.recording = createRoomRecording({ peers: room.peers, publish: data => broadcast(room, null, 'recordingState', data) });
-    room.transcription = createTranscription({ peers: room.peers, publish: (event, data) => broadcast(room, null, event, data) });
+    room.transcription = createTranscription({ peers: room.peers, corrector, budget: correctionBudget, publish: (event, data) => broadcast(room, null, event, data) });
     room.audioLevels = await room.router.createAudioLevelObserver({ maxEntries: 1, threshold: -65, interval: 300 });
     room.audioLevels.on('volumes', volumes => {
       const producer = volumes[0]?.producer;
