@@ -34,6 +34,12 @@ sends it their microphone's speech segments and sends only the recognized text t
 meeting server, which never receives audio and needs no speech setup. See
 [local transcription setup and current limits](speech/README.md).
 
+Before recognition, the page leaves out speech much quieter than the participant's own voice
+(more than 12 dB below their usual level over the last two minutes: other people talking in the
+room) and says how many segments it left out. After recognition, a phrase repeated faster than
+anyone talks (more than 4 words a second, the recognizer stuck in a loop) is kept once
+(`client/speech-filter.js`).
+
 Optional caption correction: when the meeting server has `GEMINI_API_KEY` (in `.env`), it sends each
 recognized caption, with the last few captions as context and speakers as "Speaker 1", "Speaker 2"
 (never names), to Gemini (`gemini-3.5-flash-lite`) to fix misheard words and leave out what is not
@@ -177,7 +183,7 @@ Open `/audio-test` (signed in, like the meeting) or follow the link in **Audio i
 
 ### Validation
 
-`npm test` (87 tests) includes `tests/audio-dsp.test.mjs`, `tests/audio-modes.test.mjs`, `tests/audio-doubletalk.test.mjs`, `tests/audio-bench-timing.test.mjs` and `tests/audio-captions.test.mjs`. They cover the FFT, resampling (pass band, alias rejection, chunk-size independence), delay estimation, DTLN-aec framing and its 384-sample delay, measured chain delay and reference alignment, speech-to-noise, WER, mode constraints, saved preferences, settings read-back, the test page's local speech service settings, and the noise benchmark's timing check (a 20 ms skip mid-capture is measured as 20 ms; a fixed delay, lagging or leading, as none). The caption tests check that the caption copy is the raw microphone delayed by exactly 1247 samples while the far end is silent, the echo-cancelled signal while it plays and for the hold time after, and the microphone itself without echo cancellation. `npm run test:audio-ui` (`scripts/audio-processing.mjs`, Chrome by default, `BROWSER_CHANNEL=msedge` for Edge) runs against a local server on port 3100. It uses Chrome's fake devices with output muted. Set `SPEECH_TEST_WAV` to a spoken 48 kHz WAV for the speech checks; add `NOISE_DB=10` to feed the fake microphone that speech plus pink noise. Its three parts:
+`npm test` (90 tests) includes `tests/audio-dsp.test.mjs`, `tests/audio-modes.test.mjs`, `tests/audio-doubletalk.test.mjs`, `tests/audio-bench-timing.test.mjs` and `tests/audio-captions.test.mjs`. They cover the FFT, resampling (pass band, alias rejection, chunk-size independence), delay estimation, DTLN-aec framing and its 384-sample delay, measured chain delay and reference alignment, speech-to-noise, WER, mode constraints, saved preferences, settings read-back, the test page's local speech service settings, and the noise benchmark's timing check (a 20 ms skip mid-capture is measured as 20 ms; a fixed delay, lagging or leading, as none). The caption tests check that the caption copy is the raw microphone delayed by exactly 1247 samples while the far end is silent, the echo-cancelled signal while it plays and for the hold time after, and the microphone itself without echo cancellation. `npm run test:audio-ui` (`scripts/audio-processing.mjs`, Chrome by default, `BROWSER_CHANNEL=msedge` for Edge) runs against a local server on port 3100. It uses Chrome's fake devices with output muted. Set `SPEECH_TEST_WAV` to a spoken 48 kHz WAV for the speech checks; add `NOISE_DB=10` to feed the fake microphone that speech plus pink noise. Its three parts:
 
 - An offline check through the real worker: the official DTLN-aec sample recordings, and (with `SPEECH_TEST_WAV`) DeepFilterNet3 on that speech plus pink noise at 5 dB SNR.
 - Live switching in a two-participant call, with the read-back checked after every switch and the other participant's received audio checked to keep flowing from the same consumer.

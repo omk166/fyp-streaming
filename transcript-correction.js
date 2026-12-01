@@ -28,7 +28,10 @@ the same sentence. Some are in English. The recognizer usually hears correctly, 
 - writes a similar-sounding wrong word, cuts a word short, splits or joins words wrongly, or drops a short word;
 - starts a caption by repeating the last words of the speaker's previous caption;
 - writes down sounds that are not the speaker: people talking or a TV, radio, video or song in the background, another \
-participant's voice coming out of the speaker's loudspeakers, or noise turned into words.
+participant's voice coming out of the speaker's loudspeakers, or noise turned into words. Distant talkers, and speech in another \
+language than the one the recognizer was set to, come out as real words that make no sense together ("the river was ordered at the \
+window than a cold of the money");
+- gets stuck and repeats a phrase on and on ("and then the road and then the road and then the road").
 
 Rules:
 - A caption may start or end in the middle of a sentence. Read the earlier part of the meeting to follow the topic, the names and \
@@ -42,8 +45,11 @@ Arabic), the same mix of Arabic and English, the same word order. Do not transla
 speaker's previous caption; words that repeat, word for word, what another participant said just before (their voice picked up \
 from a loudspeaker); text that has nothing to do with the conversation, such as a TV or radio broadcast, a song, a video's \
 sign-off, or a meaningless syllable over and over.
-- People do repeat themselves ("لا لا لا", "yes yes", a sentence said twice): keep every repetition inside the caption.
-- If nothing in the caption is the speaker's own talk, reply with exactly ${OMIT}
+- People do repeat themselves ("لا لا لا", "yes yes", a sentence said twice): keep those repetitions.
+- A phrase looping on and on is the recognizer stuck: keep it once, or leave it out if it makes no sense.
+- If nothing in the caption is the speaker's own talk, reply with exactly ${OMIT}. That includes a caption that makes no sense at \
+all, in any language, even read with the earlier part of the meeting. A caption with mistakes that still says something is the \
+speaker: correct it.
 - If you are not sure a word is wrong or does not belong, leave it: losing real speech is worse than keeping a stray word.
 - Never repeat or correct the earlier part of the meeting: reply with the corrected caption only.`;
 

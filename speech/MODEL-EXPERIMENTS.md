@@ -509,6 +509,50 @@ whole caption of background is dropped only through `[OMIT]`.
 250), so about **$0.40 an hour** of continuous talking on the paid tier (1,200 calls), and at most
 about $1.25 an hour at 60 calls a minute. Free tier: $0.
 
+### Background talkers and recognizer loops (1 Dec)
+
+**Problem, seen by the user in a live meeting** (language set to English, people talking in the
+room): captions like "how is Tom, the Hakim, your rib I think the world was studied at the
+well-whether than the will be a funded on the final of the final way … it was a final way it was a
+final way it was a final way". Two things went wrong. The page sent everything above −60 dBFS to
+the recognizer, so distant talkers were recognized, as English nonsense. And the recognizer got
+stuck repeating a phrase, far more words than a few seconds of speech can hold. The extra windows
+also built a 28 s backlog. Gemini kept it all, partly because the prompt said to keep repetitions
+and to leave words when unsure.
+
+**Changes:**
+1. **Volume gate** (`client/speech-filter.js`, before recognition, on the participant's computer). A
+   window's level is the 90th percentile of its 20 ms block levels. The participant's own level is
+   the 90th percentile of their last 40 windows (about two minutes; they only need to talk in one
+   window in ten). A window more than 12 dB below it isn't recognized. The captions panel says how
+   many it left out. Every window passes until 5 have been heard. 12 dB is a starting value: someone
+   1.2 m away is about 12 dB quieter than someone 30 cm away in a room without echo. **Not yet
+   measured in a real room.**
+2. **Loop cut** (same file, after recognition). When a window's text has more than 4 words a second,
+   a phrase of 2–3 words repeated 3+ times in a row, or of 4–12 words repeated twice or more, is kept
+   once (shortest phrase first, or the loop is kept twice). At a speaking pace nothing is touched, so
+   "لا لا لا" and "we need to go, we need to go" stay.
+3. **Prompt.** It now describes background talk as "real words that make no sense together" and
+   recognizer loops, with made-up examples (not the user's caption, so that caption stays a fair
+   test). A caption that makes no sense at all, even with the context, gets `[OMIT]`; one with
+   mistakes that still says something is corrected. A loop is kept once.
+
+**Tests with real Gemini** (`data/transcription-test/nonsense-cases.log`, 3.5 Flash-Lite):
+- **The user's caption**, as three pieces: pieces 2 and 3 dropped. Piece 1 ("how is tom the hakim
+  your rib i think") came through as "How is Tom? The healing your rib, I think": it partly reads
+  as a question. The volume gate is the main defence against that.
+- **New nonsense** the prompt hasn't seen, in English and in Arabic: both dropped.
+- **Real speech kept**, all 6: "okay", "hmm i am not sure yet", a badly recognized English sentence
+  (fixed to "We need to finish the report by Thursday."), two noisy 0 dB Arabic pieces, and a
+  meeting's first caption with no context.
+- **The 11 earlier cases:** 9 as intended. This time the participant's sentence picked up from the
+  loudspeakers was **not** dropped (it was in the run before), and the repeat at the start still
+  isn't. Gemini 3 models are meant to run at their default temperature, so answers vary between
+  runs.
+- **Recordings again:** nothing dropped. No noise 3.1% → 6.3% (Gemini misspelled one correct
+  word, للأسابيع → للاثابيع; the run before scored 0%), 10 dB 6.3% → 6.3%, 5 dB 6.3% → 6.3%,
+  0 dB 28.1% → 15.6%, reference texts 0% → 0%.
+
 ## Files changed
 
 | File | Change |
@@ -538,6 +582,9 @@ about $1.25 an hour at 60 calls a minute. Free tier: $0.
 | `transcript-correction.js` | 1 Dec, later: background-aware prompt, `[OMIT]` answer (`omitted`) |
 | `client/transcription.js` | 1 Dec, later: `paragraphs()`: one paragraph per uninterrupted speaker, on screen and in TXT |
 | `transcription.js` | 1 Dec, later: omitted captions are dropped; context joins each speaker's run into one line |
+| `client/speech-filter.js` | new (1 Dec): volume gate against background talkers, loop cut |
+| `client/transcription.js`, `scripts/merge-windows.mjs` | 1 Dec: use the volume gate and loop cut; captions panel counts left-out segments |
+| `tests/speech-filter.test.mjs` | new: speech level, volume gate, loop cut |
 
 ## Reproducing
 

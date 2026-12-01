@@ -1,5 +1,6 @@
 import { createLocalSpeech, speechProblem } from './local-speech.js';
 import { createMerger } from './transcript-merge.js';
+import { createLevelGate, collapseLoops } from './speech-filter.js';
 
 export function timestamp(ms, srt = false) {
   const n = Math.max(0, Math.floor(ms));
@@ -35,6 +36,9 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
   let current = { phase: 'idle' }, segments = new Map(), ctx, source, capture, silent, generation = 0, starting = false, captureTrack = null;
   let speech = null, health = { status: 'unknown' }, healthTimer = null, queue = [], working = null, idleWaiters = [];
   const merger = createMerger();
+  // Speech much quieter than this person's own voice is other people in the room: not recognized (speech-filter.js).
+  const gate = createLevelGate();
+  let skipped = 0;
   const render = () => {
     const active = current.phase === 'recording', pending = current.phase === 'consent', finishing = current.phase === 'finishing', owner = state.room?.role === 'owner';
     $('transcriptionStatus').textContent = finishing ? 'Finishing: each computer is transcribing its remaining speech…' : active ? 'Transcription active' : pending ? 'Waiting for everyone to agree…' : 'Transcription stopped';
@@ -63,7 +67,8 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
   }
   const progress = () => {
     const jobs = [...queue, ...(working ? [working.job] : [])], seconds = Math.round(jobs.reduce((sum, job) => sum + job.duration, 0) / 1000);
-    $('transcriptionQueue').textContent = jobs.length ? `This computer is transcribing ${jobs.length} speech segment(s), about ${seconds} s of audio. Captions may be delayed.` : '';
+    $('transcriptionQueue').textContent = [jobs.length ? `This computer is transcribing ${jobs.length} speech segment(s), about ${seconds} s of audio. Captions may be delayed.` : '',
+      skipped ? `Left out ${skipped} segment(s) much quieter than your voice (people talking in the background).` : ''].filter(Boolean).join(' ');
   };
   function enqueue(job) {
     if (queue.length >= MAX_QUEUE) { warning('This computer cannot keep up with live transcription, so some speech was skipped.'); return; }
@@ -79,7 +84,8 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
         const recognized = await speech.transcribe(job.samples, job.language, controller.signal);
         if (controller.signal.aborted || job.id !== current.id) { merger.reset(); continue; }
         // Overlapping windows repeat about a second of speech; show each word once.
-        const { text, joined } = merger.add(recognized, { seq: job.seq, overlapSamples: job.overlapSamples, continues: job.continues });
+        // A stuck recognizer repeats a phrase far faster than anyone talks: keep it once.
+        const { text, joined } = merger.add(collapseLoops(recognized, job.duration / 1000), { seq: job.seq, overlapSamples: job.overlapSamples, continues: job.continues });
         const end = job.offset + job.duration, start = Math.min(joined ? job.offset + job.overlapSamples / 16 : job.offset, end - 100);
         // continues: the speaker was still talking at the cut, so the server's corrector leaves the last sentence open.
         if (text) await rpc('transcriptionText', { id: job.id, seq: job.seq, offset: start, duration: end - start, text, language: job.language, continues: job.continues });
@@ -120,7 +126,7 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
       capture = new AudioWorkletNode(context, 'speech-capture');
       silent = context.createGain(); silent.gain.value = 0;
       source.connect(capture); capture.connect(silent); silent.connect(context.destination);
-      let seq = 0; merger.reset();
+      let seq = 0; merger.reset(); gate.reset();
       const captureOffset = Math.max(0, Date.now() - current.startedAt);
       capture.port.onmessage = ({ data }) => {
         if (data.flushed) { stopCapture(); finish(id); return; }
@@ -128,6 +134,7 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
         const offset = captureOffset + startSample / 16, sequence = seq++;
         const muted = state.producers.find(p => p.appData.source === 'microphone')?.paused;
         if (muted || captureTrack?.readyState !== 'live' || token !== generation) return;
+        if (!gate.check(samples).accept) { skipped++; progress(); return; }
         enqueue({ id, seq: sequence, offset, duration: samples.length / 16, samples, overlapSamples, continues, language: $('transcriptionLanguage').value });
       };
     } catch (error) {
@@ -150,7 +157,7 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
     draw();
   }
   function update(next) {
-    if (next.id && next.id !== current.id) { segments.clear(); $('transcript').replaceChildren(); $('transcriptionWarning').textContent = ''; }
+    if (next.id && next.id !== current.id) { segments.clear(); $('transcript').replaceChildren(); $('transcriptionWarning').textContent = ''; skipped = 0; progress(); }
     const asked = next.phase === 'consent' && current.phase !== 'consent' && !next.approvedPeerIds?.includes(state.peerId);
     current = next; for (const entry of next.segments || []) segment(entry);
     render();

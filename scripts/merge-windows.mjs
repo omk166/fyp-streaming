@@ -14,6 +14,7 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { createMerger } from '../client/transcript-merge.js';
+import { collapseLoops } from '../client/speech-filter.js';
 import { createCorrector, DEFAULT_CORRECTION_MODEL } from '../transcript-correction.js';
 
 const { positionals: [windowsFile, referenceArg], values: opts } = parseArgs({
@@ -30,7 +31,8 @@ const { positionals: [windowsFile, referenceArg], values: opts } = parseArgs({
 });
 const windows = JSON.parse(await readFile(windowsFile, 'utf8'));
 const merger = createMerger();
-const shown = windows.map((w, i) => merger.add(w.text, { ...w, continues: w.continues && i < windows.length - 1 }).text);
+// As the page does: a recognizer loop (far more words than anyone says in the window) is kept once.
+const shown = windows.map((w, i) => merger.add(collapseLoops(w.text, w.samples / 16000), { ...w, continues: w.continues && i < windows.length - 1 }).text);
 for (const [i, w] of windows.entries()) console.log(`window ${i + 1}: ${w.text}\n   shown: ${shown[i]}`);
 const joined = shown.filter(Boolean).join(' ');
 console.log(`\njoined: ${joined}`);
