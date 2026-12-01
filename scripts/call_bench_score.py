@@ -23,6 +23,7 @@ import argparse
 import csv
 import io
 import json
+import os
 import re
 import sys
 import unicodedata
@@ -46,7 +47,7 @@ from audio_bench_score import db, fmt, frames, mean, si_sdr  # noqa: E402
 warnings.filterwarnings('ignore')
 ROOT = Path(__file__).resolve().parent.parent
 RATE = 48000
-SPEECH = 'http://127.0.0.1:8765'
+SPEECH = os.environ.get('SPEECH_URL', 'http://127.0.0.1:8765')  # the local speech service (npm run speech)
 STEADY_MS = 2.0
 
 

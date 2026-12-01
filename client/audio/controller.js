@@ -82,6 +82,7 @@ export function setupAudioProcessing({ $, event = () => {}, onActive = () => {} 
       item.pipeline = await createOursPipeline({ source: raw, echo: p.echo, noise: p.noise, onStats: showStats,
         onError: error => { setError(`Ours reported an error: ${error.message}`); event('audioProcessingError', { message: error.message }); } });
       item.track = item.pipeline.track;
+      item.captionTrack = item.pipeline.captionTrack; // the caption copy: raw while nobody else talks (engine.js)
     }
     return item;
   }
@@ -137,7 +138,7 @@ export function setupAudioProcessing({ $, event = () => {}, onActive = () => {} 
     route(item);
     await producer.replaceTrack({ track: item.track });
     active = item;
-    trackChanged(previous?.track, item.track);
+    trackChanged(previous?.track, item.track, item.captionTrack || item.track);
     if (previous !== item) release(previous);
     record(item);
   }
@@ -178,6 +179,8 @@ export function setupAudioProcessing({ $, event = () => {}, onActive = () => {} 
       } finally { busy = false; next = null; render(); }
     },
     attach(micProducer, onTrackChanged) { producer = micProducer; trackChanged = onTrackChanged; },
+    // What live captions should listen to: Ours' caption copy, otherwise the track that is sent.
+    captionTrack: () => active?.captionTrack || active?.track || null,
     addRemoteAudio: (id, el, track) => playout.add(id, el, track),
     removeRemoteAudio: id => playout.remove(id),
     setLocalScreenAudio: track => playout.setLocalScreenAudio(track),

@@ -128,6 +128,7 @@ your shared tab's sound (played by that tab) ─► far-end reference bus only
 - **Playout latency compensation.** The reference is tapped before playout, so its echo reaches the microphone later. The reference is first delayed by the browser-reported `baseLatency + outputLatency` plus the capture latency. Once far-end audio is playing, the worker measures the real echo path (GCC-PHAT between reference and microphone, once a second). After three consistent estimates it delays the reference so that it leads its echo by 4 ms (maximum 400 ms). The panel shows the delay in use and where it came from.
 - **Sample rates.** The AudioContext, the sent track and Opus stay at 48 kHz. DTLN-aec exists only at 16 kHz, so the echo stage resamples explicitly by a factor of 3 with a 96-tap Kaiser-windowed sinc low-pass (cut-off 7.2 kHz, 47.5-sample group delay at 48 kHz in each direction). With echo cancellation on, your voice is therefore limited to below 8 kHz. DeepFilterNet3 runs natively at 48 kHz.
 - **Latency.** The panel reports the added latency as two measured parts. *Model + resampling* is the delay between the chain's input and output streams, found by cross-correlation on live audio, so it needs speech. *Buffering* comes from counting samples in and out of the worklet (framing, worker round trip, output buffer). DTLN-aec's 24 ms (its 512-sample window minus the 128-sample hop) is part of the first figure. The Web Audio hops into and out of the graph are not visible from inside; the test page measures the full track-to-track delay. If the device cannot keep up, the worklet drops the oldest audio, counts it and the panel reports it.
+- **Caption copy.** Live captions do not listen to the processed track that is sent. Every neural stage costs speech recognition accuracy (call benchmark, below: 1.2% word error rate on the raw microphone, 5.8% after DTLN-aec, 8.6% after DTLN-aec and DeepFilterNet3, on the 0 and 5 dB clips). So the worklet has a second output, `pipeline.captionTrack`, which stays on this computer. While the far end is silent it is the raw microphone. While the far end plays (reference above −50 dBFS), and for 0.6 s after for the echo tail, it is the echo-cancelled signal, so other participants' voices are not captioned as yours. The two are lined up sample for sample (the echo stage delays by 1247 samples: DTLN-aec's 24 ms plus two resampling filters) and crossfaded in 5 ms (to echo-cancelled) and 20 ms (back). `engine.js` makes it, `controller.js` exposes it as `captionTrack()`, and `client/main.js` hands it to transcription, also after a mode switch. Muting still stops captions: transcription drops audio while the microphone producer is paused. Without echo cancellation the caption copy is the microphone itself.
 
 ### Setting up the models
 
@@ -161,7 +162,7 @@ Open `/audio-test` (signed in, like the meeting) or follow the link in **Audio i
 
 ### Validation
 
-`npm test` (60 tests) includes `tests/audio-dsp.test.mjs`, `tests/audio-modes.test.mjs`, `tests/audio-doubletalk.test.mjs` and `tests/audio-bench-timing.test.mjs`. They cover the FFT, resampling (pass band, alias rejection, chunk-size independence), delay estimation, DTLN-aec framing and its 384-sample delay, measured chain delay and reference alignment, speech-to-noise, WER, mode constraints, saved preferences, settings read-back, the test page's local speech service settings, and the noise benchmark's timing check (a 20 ms skip mid-capture is measured as 20 ms; a fixed delay, lagging or leading, as none). `npm run test:audio-ui` (`scripts/audio-processing.mjs`, Chrome by default, `BROWSER_CHANNEL=msedge` for Edge) runs against a local server on port 3100. It uses Chrome's fake devices with output muted. Set `SPEECH_TEST_WAV` to a spoken 48 kHz WAV for the speech checks; add `NOISE_DB=10` to feed the fake microphone that speech plus pink noise. Its three parts:
+`npm test` (74 tests) includes `tests/audio-dsp.test.mjs`, `tests/audio-modes.test.mjs`, `tests/audio-doubletalk.test.mjs`, `tests/audio-bench-timing.test.mjs` and `tests/audio-captions.test.mjs`. They cover the FFT, resampling (pass band, alias rejection, chunk-size independence), delay estimation, DTLN-aec framing and its 384-sample delay, measured chain delay and reference alignment, speech-to-noise, WER, mode constraints, saved preferences, settings read-back, the test page's local speech service settings, and the noise benchmark's timing check (a 20 ms skip mid-capture is measured as 20 ms; a fixed delay, lagging or leading, as none). The caption tests check that the caption copy is the raw microphone delayed by exactly 1247 samples while the far end is silent, the echo-cancelled signal while it plays and for the hold time after, and the microphone itself without echo cancellation. `npm run test:audio-ui` (`scripts/audio-processing.mjs`, Chrome by default, `BROWSER_CHANNEL=msedge` for Edge) runs against a local server on port 3100. It uses Chrome's fake devices with output muted. Set `SPEECH_TEST_WAV` to a spoken 48 kHz WAV for the speech checks; add `NOISE_DB=10` to feed the fake microphone that speech plus pink noise. Its three parts:
 
 - An offline check through the real worker: the official DTLN-aec sample recordings, and (with `SPEECH_TEST_WAV`) DeepFilterNet3 on that speech plus pink noise at 5 dB SNR.
 - Live switching in a two-participant call, with the read-back checked after every switch and the other participant's received audio checked to keep flowing from the same consumer.
@@ -274,18 +275,32 @@ The scorer (`scripts/call_bench_score.py`) finds every clip in each recording, l
 - **Word error rate** of the local speech service against the script, when `npm run speech` is running (`--no-wer` skips it), with the input and the clean speech as baselines.
 - **Checks:** clips not found, how many kept a steady delay, the delay (stereo recordings), a silent recording, and audio that never went through an app (the received audio is the playlist itself, which happens when **Record from** is the device the playlist plays into).
 
-Checked on November 25, 2026 (this Mac, Chrome 158 headless) with a short playlist (8 clips: Samantha, four noise types, 0 and 10 dB SNR). Zoom, Meet and Teams have not been run yet: they need BlackHole and your accounts.
+Results through this app (November 25, 2026, this Mac, Chrome 158 headless; the full playlist: 32 clips, Samantha and Daniel, four noise types, 0–20 dB SNR; word error rate from the local speech service, `omniASR_LLM_300M_v2` on MPS). Zoom, Meet and Teams have not been run yet: they need BlackHole and your accounts.
 
-| Received through this app (`npm run call:bench:ours`) | PESQ | STOI | DNSMOS overall | Noise reduction | Word error rate |
-| --- | --- | --- | --- | --- | --- |
-| Input (the noisy clips) | 1.10 | 0.869 | 2.07 | 0 dB | 7.2% |
-| Off | 1.11 | 0.864 | 2.14 | 1.2 dB | 7.6% |
-| Browser | 1.33 | 0.849 | 2.33 | 6.0 dB | 7.9% |
-| Ours | 1.61 | 0.908 | 2.99 | 39.8 dB | 16.8% |
+| Received through this app (`npm run call:bench:ours`) | PESQ | STOI | DNSMOS overall | Noise reduction | Word error rate | Word error rate at 0 dB |
+| --- | --- | --- | --- | --- | --- | --- |
+| Input (the noisy clips) | 1.28 | 0.904 | 2.36 | 0 dB | 1.5% | 5.3% |
+| Off | 1.30 | 0.900 | 2.34 | 1.6 dB | 1.6% | 5.9% |
+| Browser | 1.61 | 0.887 | 2.56 | 8.7 dB | 1.6% | 5.3% |
+| Ours | 1.89 | 0.927 | 3.03 | 43.6 dB | 5.8% | 19.1% |
 
-- Every clip was found in all three runs. Off arrived almost unchanged (the small loss is Opus), which shows the path itself is sound. The first Ours clip had a 10 ms delay jump while Ours started and was left out of STOI.
-- **Ours sounds better but was harder to recognise at 0 dB.** With pink and babble noise at 0 dB its word error rate was 47% and 68%, against 32% and 21% for the noisy input (Browser 24% and 32%). The transcripts are garbled throughout, not cut off. At 10 dB every mode stayed at 0–5%. DeepFilterNet3 removes the noise but also damages words when the voice is buried. This matters because live transcription listens to the same processed track that is sent (`client/main.js`, `replaceMicrophone`). It is 8 clips and one voice: confirm it on the full playlist before acting on it.
+- Every clip was found in all three runs, and 30–31 of 32 per run kept a steady delay (STOI is scored on those). Off arrived almost unchanged (the small loss is Opus), so the path itself is sound. The quality scores agree with the noise benchmark, which measures before the network, to within about 0.1 PESQ.
+- Through the call, Ours scored higher than Browser in 29 of 32 clips on PESQ, 31 of 32 on DNSMOS overall and 28 of 29 on STOI.
+- **But Ours made speech recognition worse.** Its word error rate was higher than Browser's in 11 of 32 clips and lower in 1: 19.1% at 0 dB (input 5.3%), 3.3% at 5 dB (input 0.7%), and under 1% from 10 dB. It is worst with pink noise and babble, and it happens even with typing at 0 dB, where the noisy input itself was recognised without errors (Ours 18%). The transcripts show damaged consonants rather than missing passages ("the quick pest begins", "three ways of sleeping my voice"): DeepFilterNet3 removes the noise but also takes parts of words with it. Live transcription used to listen to the same processed track that is sent, so in Ours mode captions got worse in loud rooms; they now get the caption copy (see **Ours pipeline**, and the check below). The same pattern showed with the service's other model (`omniASR_CTC_300M_v2`) on an 8-clip test.
+- **The caption fix** (November 26, `omniASR_LLM_1B_v2`, the 16 clips at 0 and 5 dB SNR):
+
+  | Word error rate | Before (captions on the sent track) | Now (caption copy) |
+  | --- | --- | --- |
+  | Offline, whole clips, nobody else talking | 8.6% | 1.3% (raw microphone: 1.2%) |
+  | Offline, another voice in alternate 1.5 s windows, its echo 6 dB below yours | 13.5% | 13.8% |
+  | Live meeting captions (4 s windows), per clip | 37.5% | 21.1% |
+  | Live, at 0 dB / 5 dB | 54.9% / 20.1% | 35.5% / 6.6% |
+  | Live, pink / babble / keyboard / fan | 31.6% / 100% / 8.6% / 9.9% | 3.9% / 80.3% / 0% / 0% |
+
+  Live captions improved for every noise type. Loud babble stays poor either way: in 4 s windows with no clear main voice the recognizer transcribes the background talkers, and the raw microphone passes more of them than DeepFilterNet3 did. While the far end talks, captions use the echo-cancelled signal and gain nothing (13.8% against 13.5%). The other voice's words appeared twice in both versions. The sent audio is unchanged: through a call, Ours scored PESQ 1.51 and STOI 0.855 / 0.925 at 0 / 5 dB before and after. Offline, limiting DeepFilterNet3's attenuation (`attenLimDb`, now settable in the worker) to 12 dB lowered the word error rate of the sent audio from 8.6% to 5.9% and raised PESQ and STOI slightly (1.50 and 0.896, against 1.48 and 0.882), at a lower DNSMOS (2.86 against 2.93). That changes what everyone hears, so it is not applied.
 - `/call-bench` itself was checked in headless Chrome with fake devices and a pass-through in place of an app: it played, recorded and saved the stereo file, and the scorer found every clip from the played channel, measured the delay as set up (519 ms) and flagged that the audio never went through an app.
+
+`data/call-bench/2026-11-25T12-05-39-379Z/` holds the playlist, the three recordings and the scores (ignored by git).
 
 ### Licences
 
@@ -306,6 +321,7 @@ The far-end and noise clips on the test page, and the benchmark's noise types, a
 - With both stages on, Ours added 113–123 ms track to track on this Mac, a large share of the guide's sub-200 ms original-audio target. Most of it is the models (24 ms DTLN-aec + 30 ms DeepFilterNet3 + 2 ms resampling); the rest is worklet/worker buffering and Web Audio hops. Running the models inside the AudioWorklet, as WorkAdventure does, would remove most of the worker buffering. This has not been tried.
 - DeepFilterNet3 uses libDF's default (unlimited) attenuation, so noise between words goes to digital silence. WorkAdventure reports that listeners hear this as dropouts and a metallic background; a limit (for example 25 dB) is not configured here.
 - The DeepFilterNet3 runtime is a third-party libDF build (above).
+- Captions in Ours mode use the raw microphone while nobody else talks (see **Caption copy**). They therefore hear background talkers as Browser and Off modes do, and a remote participant whose audio stays above −50 dBFS (for example steady room noise with no suppression) keeps captions on the echo-cancelled signal. During double talk captions still get the echo-cancelled signal, which costs recognition.
 - Echo cancellation in Ours narrows your voice to below 8 kHz; Ours has no automatic gain control, so levels differ from Browser mode.
 - The far-end reference only contains audio this page plays. Sound from other apps or tabs (other than a shared tab) is not cancelled by Ours.
 - Echo-path measurement needs far-end speech; until then the reference uses the browser-reported latency. Very long echo paths (over 400 ms) are not compensated.

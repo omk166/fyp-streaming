@@ -1,6 +1,8 @@
 // Main-thread side of "Ours": AudioContext (48 kHz) + AudioWorklet + Worker.
 //   raw mic track ─► MediaStreamSource ─► ours-processor (worklet) ⇄ Worker (models) ─► MediaStreamDestination ─► track
-// The returned track is what the mediasoup producer sends; it stays at 48 kHz for Opus.
+//                                                                                    └► MediaStreamDestination ─► captionTrack
+// track is what the mediasoup producer sends; it stays at 48 kHz for Opus. captionTrack is the caption copy
+// (engine.js): the raw microphone while the far end is silent, echo-cancelled while it plays. It stays on this computer.
 export const OURS_ASSETS = {
   worklet: '/audio/ours-worklet.js',
   worker: '/audio/ours-worker.js',
@@ -34,10 +36,10 @@ export async function createOursPipeline({ source, echo, noise, onStats = () => 
     if (disposed) return; disposed = true;
     try { node?.port.postMessage('stop'); node?.disconnect(); } catch { /* closed */ }
     worker?.terminate();
-    out?.stream.getTracks().forEach(t => t.stop());
+    out?.stream.getTracks().forEach(t => t.stop()); captionOut?.stream.getTracks().forEach(t => t.stop());
     if (ctx.state !== 'closed') ctx.close().catch(() => {});
   };
-  let out = null;
+  let out = null, captionOut = null;
   try {
     // Neither step has a deadline of its own; a join must not wait on them forever.
     await timeout(ctx.resume(), 10000, 'the browser did not start audio within 10 s');
@@ -66,7 +68,7 @@ export async function createOursPipeline({ source, echo, noise, onStats = () => 
     // Output buffer target: the largest burst the chain returns at once (a DeepFilterNet3 hop, or a DTLN-aec
     // block at 48 kHz) plus 256 samples of margin. It grows by 128 after each underrun.
     const prefill = 256 + (noise ? 480 : echo ? 384 : 0);
-    node = new AudioWorkletNode(ctx, 'ours-processor', { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { prefill } });
+    node = new AudioWorkletNode(ctx, 'ours-processor', { numberOfInputs: 2, numberOfOutputs: 2, outputChannelCount: [1, 1], channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { prefill } });
     const started = new Promise(resolve => {
       node.port.onmessage = ({ data }) => {
         if (data.started) resolve();
@@ -78,11 +80,11 @@ export async function createOursPipeline({ source, echo, noise, onStats = () => 
     worker.postMessage({ type: 'port', port: channel.port2 }, [channel.port2]);
     const mic = ctx.createMediaStreamSource(new MediaStream([source]));
     mic.connect(node, 0, 0);
-    out = ctx.createMediaStreamDestination();
-    node.connect(out);
+    out = ctx.createMediaStreamDestination(); captionOut = ctx.createMediaStreamDestination();
+    node.connect(out, 0); node.connect(captionOut, 1);
     await timeout(started, 10000, 'the processing chain produced no audio within 10 s');
     return {
-      ctx, track: out.stream.getAudioTracks()[0], source, info, stats, initialRefDelayMs,
+      ctx, track: out.stream.getAudioTracks()[0], captionTrack: captionOut.stream.getAudioTracks()[0], source, info, stats, initialRefDelayMs,
       connectReference(bus) { bus.connect(node, 0, 1); },
       // Offline run of a whole buffer through a fresh chain with the same models (test page).
       process(micSamples, refSamples = null, config = {}) {

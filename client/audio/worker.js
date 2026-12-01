@@ -43,9 +43,10 @@ async function load({ echo, noise }, assets) {
   return info;
 }
 
-async function createEngine({ echo, noise, initialRefDelayMs = 0, adaptRefDelay = true }, live = false) {
+// attenLimDb: DeepFilterNet3's attenuation limit (libDF default 100 dB = unlimited).
+async function createEngine({ echo, noise, initialRefDelayMs = 0, adaptRefDelay = true, attenLimDb = 100 }, live = false) {
   const aec = echo ? new DtlnAec(models) : null;
-  const ns = noise ? await createDeepFilter(dfModule, dfModel) : null;
+  const ns = noise ? await createDeepFilter(dfModule, dfModel, { attenLimDb }) : null;
   return new OursEngine({ aec, ns, initialRefDelayMs, adaptRefDelay, schedule: live ? run => setTimeout(run, 0) : undefined });
 }
 
@@ -56,8 +57,8 @@ function attach(port) {
     const current = engine;
     queue = queue.then(async () => {
       try {
-        const out = await current.process(data.mic, data.ref);
-        if (current === engine && out.length) port.postMessage({ out }, [out.buffer]);
+        const { output: out, caption } = await current.step(data.mic, data.ref);
+        if (current === engine && out.length) port.postMessage({ out, caption }, [out.buffer, caption.buffer]);
       } catch (error) { self.postMessage({ type: 'error', message: `Processing failed: ${error.message}` }); }
       finally { pending--; }
     });
@@ -77,14 +78,15 @@ self.onmessage = async ({ data }) => {
     else if (data.type === 'offline') {
       // Whole-buffer run through a fresh chain with the same settings (test page measurements).
       const run = await createEngine({ ...config, ...data.config });
-      const chunk = 128, mic = data.mic, ref = data.ref, parts = [];
+      const chunk = 128, mic = data.mic, ref = data.ref, parts = [], captions = [];
       for (let i = 0; i < mic.length; i += chunk) {
         const m = mic.subarray(i, Math.min(mic.length, i + chunk));
-        parts.push(await run.process(m, ref ? ref.subarray(i, i + m.length) : null));
+        const { output, caption } = await run.step(m, ref ? ref.subarray(i, i + m.length) : null);
+        parts.push(output); captions.push(caption);
       }
-      const output = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
-      let o = 0; for (const p of parts) { output.set(p, o); o += p.length; }
-      self.postMessage({ type: 'offline', id: data.id, output, stats: run.stats() }, [output.buffer]);
+      const join = list => { const all = new Float32Array(list.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of list) { all.set(p, o); o += p.length; } return all; };
+      const output = join(parts), caption = join(captions);
+      self.postMessage({ type: 'offline', id: data.id, output, caption, stats: run.stats() }, [output.buffer, caption.buffer]);
     }
   } catch (error) {
     self.postMessage({ type: 'error', id: data.id, message: error.message || String(error) });

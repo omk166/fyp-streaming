@@ -8,13 +8,22 @@
 // so the AEC stage resamples explicitly (Kaiser-windowed sinc FIR, factor 3, cut-off 7.2 kHz; see dsp.js).
 // With echo cancellation on, the microphone signal is therefore limited to that band (below 8 kHz).
 // DeepFilterNet3 runs natively at 48 kHz, so noise suppression alone keeps the full band.
-import { Downsampler, Upsampler, SampleFifo, DelayLine, estimateDelay, meanSquare, powerDb, summarize } from './dsp.js';
-import { DTLN_SHIFT, DTLN_RATE } from './dtln-aec.js';
+import { Downsampler, Upsampler, SampleFifo, DelayLine, estimateDelay, meanSquare, powerDb, summarize, RESAMPLE_DELAY_48K } from './dsp.js';
+import { DTLN_SHIFT, DTLN_RATE, DTLN_DELAY_SAMPLES } from './dtln-aec.js';
 
 const RATE = 48000;
 const HISTORY = 2 * DTLN_RATE; // 2 s of 16 kHz audio kept for the delay estimators
 const WINDOW = DTLN_RATE; // each estimate correlates the newest 1 s
 export const MAX_REF_DELAY_MS = 400;
+// Captions get their own copy of the audio, because every neural stage costs speech recognition accuracy (call
+// benchmark: word error rate 1.2% raw, 5.8% after DTLN-aec, 8.6% after DTLN-aec + DeepFilterNet3 at 0-5 dB SNR).
+// While the far end is silent the caption copy is the raw microphone; while it plays (and CAPTION_HOLD_S after, for
+// the echo tail) it is the echo-cancelled signal, so other participants' voices are not captioned as yours.
+// The two are lined up sample for sample (the AEC stage delays by DTLN's 24 ms plus two resampling filters) and
+// crossfaded. FAR_END_DB is the reference level that counts as the far end playing.
+export const AEC_STAGE_DELAY_48K = DTLN_DELAY_SAMPLES * 3 + 2 * RESAMPLE_DELAY_48K;
+export const CAPTION_HOLD_S = 0.6, FAR_END_DB = -50;
+const RISE = 1 / (0.005 * RATE), FALL = 1 / (0.02 * RATE); // crossfade: 5 ms to the AEC signal, 20 ms back
 
 // Keeps the newest samples of a stream together with their absolute sample index.
 class History {
@@ -48,9 +57,16 @@ export class OursEngine {
     this.inHist = new History(HISTORY); this.outHist = new History(HISTORY);
     this.micHist = new History(HISTORY); this.refHist = new History(HISTORY);
     this.chainDelay = null; this.echoPath = null; this.refCandidates = []; this.sinceMeasure = 0;
+    // Caption copy: raw microphone and caption weight (0 raw, 1 echo-cancelled), both delayed like the AEC stage.
+    this.capRaw = new SampleFifo(); this.capAec = new SampleFifo(); this.capWeight = new SampleFifo(); this.caption = new SampleFifo();
+    this.rawDelay = new DelayLine(AEC_STAGE_DELAY_48K); this.rawDelay.setDelay(AEC_STAGE_DELAY_48K);
+    this.weightDelay = new DelayLine(AEC_STAGE_DELAY_48K); this.weightDelay.setDelay(AEC_STAGE_DELAY_48K);
+    this.weight = 0; this.hold = 0; this.captionAec = 0;
   }
   // mic, ref: Float32Array at 48 kHz of equal length (any length). Returns processed 48 kHz samples (may be empty).
-  async process(mic, ref) {
+  async process(mic, ref) { return (await this.step(mic, ref)).output; }
+  // Like process, plus the caption copy: { output, caption }, always of equal length.
+  async step(mic, ref) {
     const started = this.now();
     let stageInput = mic;
     if (this.aec) {
@@ -64,7 +80,8 @@ export class OursEngine {
         this.record(this.times.aec, this.now() - t);
       }
       stageInput = this.up.process(produced.shift(produced.length));
-    }
+      this.captionCopy(mic, ref, stageInput);
+    } else this.caption.push(mic); // no echo canceller: the caption copy is the microphone itself
     this.stage2.push(stageInput);
     if (this.ns) {
       const hop = this.ns.frameLength;
@@ -74,7 +91,7 @@ export class OursEngine {
         this.record(this.times.ns, this.now() - t);
       }
     } else if (this.stage2.length) this.out.push(this.stage2.shift(this.stage2.length));
-    const output = this.out.shift(this.out.length);
+    const output = this.out.shift(this.out.length), caption = this.caption.shift(output.length);
     this.inHist.push(this.inDown.process(mic));
     if (output.length) this.outHist.push(this.outDown.process(output));
     this.busy += this.now() - started; this.audioMs += mic.length / RATE * 1000;
@@ -83,7 +100,23 @@ export class OursEngine {
       this.sinceMeasure = 0;
       this.schedule(() => { const t = this.now(); this.measure(); this.busy += this.now() - t; });
     }
-    return output;
+    return { output, caption };
+  }
+  // Mixes the caption copy: raw microphone while the far end is silent, the AEC output while it plays.
+  captionCopy(mic, ref, aecOut) {
+    const playing = ref && powerDb(meanSquare(ref)) > FAR_END_DB;
+    this.hold = playing ? CAPTION_HOLD_S * RATE : Math.max(0, this.hold - mic.length);
+    const target = this.hold > 0 ? 1 : 0, weights = new Float32Array(mic.length);
+    for (let i = 0; i < weights.length; i++) {
+      this.weight = target > this.weight ? Math.min(1, this.weight + RISE) : Math.max(0, this.weight - FALL);
+      weights[i] = this.weight;
+    }
+    this.capRaw.push(this.rawDelay.process(mic)); this.capWeight.push(this.weightDelay.process(weights)); this.capAec.push(aecOut);
+    const n = Math.min(this.capRaw.length, this.capAec.length);
+    if (!n) return;
+    const raw = this.capRaw.shift(n), aec = this.capAec.shift(n), w = this.capWeight.shift(n);
+    for (let i = 0; i < n; i++) { raw[i] = w[i] * aec[i] + (1 - w[i]) * raw[i]; this.captionAec += w[i]; }
+    this.caption.push(raw);
   }
   record(list, value) { list.push(value); if (list.length > 3000) list.splice(0, list.length - 3000); }
   // Once per second of audio. Both measurements compare equal absolute sample indices, so the lag found
@@ -122,6 +155,8 @@ export class OursEngine {
       busyRatio: this.audioMs ? this.busy / this.audioMs : null, processedMs: Math.round(this.audioMs),
       chainDelay: this.chainDelay, echoPath: this.echoPath,
       refDelayMs: this.aec ? this.refDelay.delay / DTLN_RATE * 1000 : null, refDelaySource: this.aec ? this.refDelaySource : null,
+      // Share of the caption copy taken from the echo-cancelled signal (the rest is the raw microphone).
+      captionAecShare: this.aec && this.audioMs ? this.captionAec / (this.audioMs / 1000 * RATE) : null,
     };
   }
 }

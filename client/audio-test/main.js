@@ -500,10 +500,11 @@ $('dtRun').onclick = doubleTalkTest;
 $('werRun').onclick = recognition;
 // Offline run of known audio through the same worker and models (used by scripts/audio-processing.mjs).
 // mic/ref: Float32Array at 48 kHz. The pipeline's live input is a silent generated track.
-async function offline({ mic, ref = null, echo = true, noise = false }) {
+// attenLimDb (optional): DeepFilterNet3's attenuation limit for this run.
+async function offline({ mic, ref = null, echo = true, noise = false, attenLimDb }) {
   const ctx = new AudioContext({ sampleRate: RATE }), silent = ctx.createMediaStreamDestination();
   const pipeline = await createOursPipeline({ source: silent.stream.getAudioTracks()[0], echo, noise });
-  try { return await pipeline.process(mic, ref); } finally { pipeline.dispose(); ctx.close().catch(() => {}); }
+  try { return await pipeline.process(mic, ref, attenLimDb === undefined ? {} : { attenLimDb }); } finally { pipeline.dispose(); ctx.close().catch(() => {}); }
 }
 // One live capture of the microphone in a mode, as a 48 kHz 16-bit WAV in base64 (used by scripts/audio-bench.mjs,
 // which feeds Chrome's fake microphone from a file so every mode hears exactly the same input).

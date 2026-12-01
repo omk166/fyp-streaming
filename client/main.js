@@ -28,7 +28,8 @@ const recordingControls = setupRecording({ $, state, rpc, tiles: () => [...tiles
     ...(screenStream?.getAudioTracks() || []).map(track => ({ track, peerId: state.peerId })),
     ...[...state.consumers.values()].filter(c => c.kind === 'audio').map(c => ({ track: c.track, peerId: c.appData.peerId })),
   ], notice: message => { $('status').textContent = message; } });
-const transcriptionControls = setupTranscription({ $, state, rpc, microphone: () => stream?.getAudioTracks()[0], notice: message => { $('status').textContent = message; } });
+// Captions listen to Ours' caption copy when Ours runs (better recognition, see client/audio/engine.js).
+const transcriptionControls = setupTranscription({ $, state, rpc, microphone: () => audioProcessing.captionTrack() || stream?.getAudioTracks()[0], notice: message => { $('status').textContent = message; } });
 const whiteboard = setupWhiteboard({ $, state, rpc });
 // Microphone processing (Off / Browser / Ours); see client/audio/. Screen-share sound is not affected.
 const audioProcessing = setupAudioProcessing({ $, event, onActive: detail => { if (state.metadata) state.metadata.audioProcessing = detail; } });
@@ -435,7 +436,7 @@ async function join() {
     const micProducer = await send.produce({ track: micTrack, stopTracks: false, appData: { source: 'microphone', initiallyPaused: joinMuted } });
     if (joinMuted) micProducer.pause();
     state.producers.push(micProducer);
-    audioProcessing.attach(micProducer, (previous, current) => { replaceStreamAudio(previous, current); transcriptionControls.replaceMicrophone(current); });
+    audioProcessing.attach(micProducer, (previous, current, caption) => { replaceStreamAudio(previous, current); transcriptionControls.replaceMicrophone(caption || current); });
     const mode = $('mode').value;
     const codec = device.rtpCapabilities.codecs.find(c => c.mimeType.toLowerCase() === (mode === 'vp9' ? 'video/vp9' : 'video/h264'));
     if (!codec) throw Error('Requested codec unsupported; no silent fallback');
