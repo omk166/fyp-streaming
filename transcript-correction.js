@@ -5,7 +5,10 @@
 export const DEFAULT_CORRECTION_MODEL = 'gemini-3.5-flash-lite';
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const CORRECTION_LANGUAGES = ['auto', 'apc_Arab', 'arb_Arab', 'eng_Latn'];
-const MAX_CHANGED_WORDS = 0.5; // an answer that changes more than half the words is rewriting, not correcting
+// An answer that changes or removes more than half the words is rewriting, not correcting (a whole caption of background
+// is dropped only when Gemini answers [OMIT]). Measured 1 Dec: without it, Gemini removed a sentence the speaker had
+// really said four times.
+const MAX_CHANGED_WORDS = 0.5;
 
 const LANGUAGE_NAMES = {
   auto: 'Arabic and/or English, possibly mixed in one sentence',
@@ -14,16 +17,34 @@ const LANGUAGE_NAMES = {
   eng_Latn: 'English'
 };
 
-export const CORRECTION_INSTRUCTIONS = `You correct live meeting captions written by a speech recognition model. The model usually hears \
-correctly, but sometimes writes a similar-sounding wrong word, cuts a word short, splits or joins words wrongly, or drops a short word.
+// Gemini answers this instead of a caption when nothing in it was said by the speaker in the meeting.
+export const OMIT = '[OMIT]';
 
-- Captions arrive every few seconds, so a caption may start or end in the middle of a sentence. Read the earlier part of the \
-meeting to follow the topic, the names and the speaker's unfinished sentence, and use it to decide which word was meant.
+export const CORRECTION_INSTRUCTIONS = `You correct live meeting captions. A speech recognition model writes them from each participant's \
+microphone, a few seconds of speech at a time.
+
+The captions are mostly in Arabic: Lebanese (North Levantine) dialect or Modern Standard Arabic, often mixed with English words in \
+the same sentence. Some are in English. The recognizer usually hears correctly, but it sometimes:
+- writes a similar-sounding wrong word, cuts a word short, splits or joins words wrongly, or drops a short word;
+- starts a caption by repeating the last words of the speaker's previous caption;
+- writes down sounds that are not the speaker: people talking or a TV, radio, video or song in the background, another \
+participant's voice coming out of the speaker's loudspeakers, or noise turned into words.
+
+Rules:
+- A caption may start or end in the middle of a sentence. Read the earlier part of the meeting to follow the topic, the names and \
+the speaker's unfinished sentence, and use it to decide which word was meant.
 - Fix only words that are clearly wrong in context, choosing the word that sounds closest to what was written.
 - Keep everything else as spoken: the same language and dialect (never turn Lebanese or another dialect into Modern Standard \
 Arabic), the same mix of Arabic and English, the same word order. Do not translate, summarise, rephrase or add content.
+- An English word that came out in Arabic letters (for example ميتينغ for "meeting") may be written in English.
 - Add punctuation, and standard spelling (for example hamza) where a word is otherwise right.
-- If you are not sure a word is wrong, leave it.
+- Remove words that clearly are not the speaker's own talk: at the very start of the caption, words that only repeat the end of the \
+speaker's previous caption; words that repeat, word for word, what another participant said just before (their voice picked up \
+from a loudspeaker); text that has nothing to do with the conversation, such as a TV or radio broadcast, a song, a video's \
+sign-off, or a meaningless syllable over and over.
+- People do repeat themselves ("لا لا لا", "yes yes", a sentence said twice): keep every repetition inside the caption.
+- If nothing in the caption is the speaker's own talk, reply with exactly ${OMIT}
+- If you are not sure a word is wrong or does not belong, leave it: losing real speech is worse than keeping a stray word.
 - Never repeat or correct the earlier part of the meeting: reply with the corrected caption only.`;
 
 const words = text => text.split(/\s+/).filter(Boolean);
@@ -80,10 +101,12 @@ export function createCorrector({ apiKey, model = DEFAULT_CORRECTION_MODEL, thin
     } catch (error) {
       return keep(error.name === 'TimeoutError' ? 'timeout' : error.message);
     }
+    const usage = { inputTokens: data.usageMetadata?.promptTokenCount, outputTokens: data.usageMetadata?.candidatesTokenCount };
     let answer = (data.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim();
+    // Nothing in it was the speaker (background, another participant's voice, noise): the caption is dropped.
+    if (answer.replace(/[\s."'`]/g, '') === OMIT) return { text: '', changed: true, omitted: true, changedWords: plain(text).length, ms: Math.round(performance.now() - started), usage };
     // The sentence goes on in the next caption: a full stop or comma at the cut would split it ("شكراً. لكم").
     if (options.continues) answer = answer.replace(/[.,;:!?،؛؟…]+$/u, '');
-    const usage = { inputTokens: data.usageMetadata?.promptTokenCount, outputTokens: data.usageMetadata?.candidatesTokenCount };
     if (!answer) return { ...keep('no answer'), usage };
     const before = plain(text), changedWords = wordEdits(before, plain(answer));
     if (changedWords > MAX_CHANGED_WORDS * before.length) return { ...keep(`rewrote ${changedWords} of ${before.length} words`), usage };

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTranscription, createCallBudget } from '../transcription.js';
-import { exportTranscript } from '../client/transcription.js';
+import { exportTranscript, paragraphs } from '../client/transcription.js';
 import { createLocalSpeech, speechProblem } from '../client/local-speech.js';
 
 function fixture(options = {}) {
@@ -149,6 +149,32 @@ test('stop waits for corrections on their way, and one from an earlier session i
     calls[1]({ text: 'Old.', changed: true }); await tick();
     assert.ok(!f.events.some(e => e.event === 'transcriptSegment' && /old/i.test(e.data.text)));
   } finally { f.room.dispose(); }
+});
+
+test('a caption that is all background is not shown and not used as context; context joins each speaker\u2019s run', async () => {
+  const calls = [];
+  const f = fixture({ corrector: { model: 'm', correct: (text, options) => new Promise(resolve => calls.push({ text, options, resolve })) } });
+  try {
+    f.start();
+    f.room.text(f.owner, f.text(0, 'we start')); calls[0].resolve({ text: 'we start', changed: false }); await tick();
+    f.room.text(f.owner, f.text(1, 'with the budget')); calls[1].resolve({ text: 'with the budget', changed: false }); await tick();
+    f.room.text(f.guest, f.text(0, 'subscribe to the channel')); calls[2].resolve({ text: '', changed: true, omitted: true }); await tick();
+    f.room.text(f.guest, f.text(1, 'okay'));
+    assert.deepEqual(calls[3].options.context, [{ speaker: 'Speaker 1', text: 'we start with the budget' }]);
+    calls[3].resolve({ text: 'Okay.', changed: true }); await tick();
+    assert.deepEqual(f.events.filter(e => e.event === 'transcriptSegment').map(e => e.data.text), ['we start', 'with the budget', 'Okay.']);
+    assert.deepEqual(f.room.snapshot().segments.map(s => s.text), ['we start', 'with the budget', 'Okay.']);
+  } finally { f.room.dispose(); }
+});
+
+test('one person speaking without interruption is one paragraph, on screen and in TXT; SRT keeps each caption', () => {
+  const entries = [
+    { peerId: 'a', username: 'Ali', start: 0, end: 3000, text: 'مرحبا بكم،' }, { peerId: 'a', username: 'Ali', start: 3000, end: 6000, text: 'سنناقش خطة المشروع.' },
+    { peerId: 'b', username: 'Sam', start: 6500, end: 8000, text: 'okay' }, { peerId: 'a', username: 'Ali', start: 9000, end: 10000, text: 'شكراً' }];
+  assert.deepEqual(paragraphs([...entries].reverse()).map(p => [p.username, p.start, p.end, p.text]),
+    [['Ali', 0, 6000, 'مرحبا بكم، سنناقش خطة المشروع.'], ['Sam', 6500, 8000, 'okay'], ['Ali', 9000, 10000, 'شكراً']]);
+  assert.equal(exportTranscript(entries, 'txt'), '[00:00:00] Ali: مرحبا بكم، سنناقش خطة المشروع.\n[00:00:06] Sam: okay\n[00:00:09] Ali: شكراً');
+  assert.equal(exportTranscript(entries, 'srt').match(/-->/g).length, 4);
 });
 
 test('the call budget spaces calls to the per-minute limit and skips captions that would wait too long', () => {

@@ -421,7 +421,7 @@ above.
    `CAPTION_CORRECTION_RPM` (default 15, for the whole server). A piece that would wait more than 2 s
    for a call is shared as recognized. A 429 answer pauses correction for the time Gemini gives
    (`retryDelay`), else a minute. On a paid key the same setting caps spending: 60 calls a minute is
-   at most about $0.90 an hour.
+   at most about $1.25 an hour with the background-aware prompt below.
 7. Before anyone agrees to transcription, the consent dialog says the text goes to Google Gemini,
    with the model name, and that on the free tier Google may use it.
 
@@ -464,6 +464,51 @@ the scorer ignores anyway.
 - **Limits:** the same synthetic voice and 32-word passage as above, one speaker, so context from
   other speakers was not tested.
 
+### Background-aware prompt and one paragraph per speaker (1 Dec)
+
+**Change, at the user's request:**
+- **Prompt (`CORRECTION_INSTRUCTIONS`):** it now says the captions are mostly Arabic (Lebanese or
+  Modern Standard, often mixed with English) and lists what the recognizer gets wrong, including
+  writing down sounds that are not the speaker. Gemini removes words that clearly aren't the
+  speaker's own talk: a repeat of the previous caption's end at the very start, another
+  participant's words picked up word for word from a loudspeaker, a TV or radio, a song, a video's
+  sign-off, a meaningless syllable over and over. It answers `[OMIT]` when nothing in the caption is
+  the speaker; the server then doesn't show that caption or use it as context.
+- **Other prompt rules:** repetitions inside a caption are kept ("لا لا لا"), an English word in
+  Arabic letters may be written in English (ميتينغ → meeting), and when unsure Gemini leaves the word.
+- **Page and TXT download:** one person's uninterrupted captions are joined into one paragraph. A new
+  paragraph starts when someone else speaks. The SRT download keeps one subtitle per caption. The
+  context Gemini gets joins each speaker's run into one line the same way.
+
+**Hand-made cases** (real Gemini, 3.5 Flash-Lite, `data/transcription-test/background-cases.log`):
+
+| Case | Result |
+| --- | --- |
+| TV sports news, a video's "subscribe" sign-off, another participant's sentence repeated word for word, "تا تا تا…" | all 4 dropped (`[OMIT]`) |
+| Real sentence followed by "اشتركوا في القناة" | sign-off removed, sentence kept |
+| ميتينغ in a Lebanese sentence | written as "meeting" |
+| Off-topic remark by the speaker (a Fairuz song), "yes by Thursday" after "…by Thursday?", Lebanese sentence, "لا لا لا مش هيك…" | all 4 left as said |
+| Caption starting with the last word of the previous one (الزمني) | **not** removed |
+
+10 of 11 as intended; the miss errs on the side of keeping words.
+
+**The recordings again** (piece by piece, context, one piece every 4.5 s,
+`data/transcription-test/correction-live-v2.log`): no piece of real speech was dropped. Word errors:
+no noise 3.1% → 3.1% (4 of 8 calls lost to the network), 10 dB 6.3% → 3.1%, 5 dB 6.3% → 6.3%,
+0 dB 28.1% → **9.4%** (15.6% with the earlier prompt), the Arabic and English reference texts 0% →
+0%.
+
+**A safety check that mattered.** The English reference repeats one sentence four times. A first
+version of this change let Gemini remove words freely (only added or replaced words counted against
+the 50% limit), and Gemini removed three of the four sentences (0% → 75% word errors). Even with the
+rule to keep repetitions, Gemini still tried ("rewrote 51 of 68 words"). The original limit (more
+than half the words changed **or removed** keeps the recognized text) refused it, so it stays. A
+whole caption of background is dropped only through `[OMIT]`.
+
+**Cost:** the longer instructions are about 600 input tokens per call with short context (was about
+250), so about **$0.40 an hour** of continuous talking on the paid tier (1,200 calls), and at most
+about $1.25 an hour at 60 calls a minute. Free tier: $0.
+
 ## Files changed
 
 | File | Change |
@@ -490,6 +535,9 @@ the scorer ignores anyway.
 | `scripts/merge-windows.mjs` | 1 Dec: `--live`, `--context-lines`, `--every`: piece-by-piece correction as the server does it |
 | `tests/transcription.test.mjs`, `tests/transcript-correction.test.mjs`, `scripts/transcription.mjs` | 1 Dec: correction wiring, context, call budget, 429, browser check with a fake Gemini |
 | `README.md` | 1 Dec: caption correction settings |
+| `transcript-correction.js` | 1 Dec, later: background-aware prompt, `[OMIT]` answer (`omitted`) |
+| `client/transcription.js` | 1 Dec, later: `paragraphs()`: one paragraph per uninterrupted speaker, on screen and in TXT |
+| `transcription.js` | 1 Dec, later: omitted captions are dropped; context joins each speaker's run into one line |
 
 ## Reproducing
 

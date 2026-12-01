@@ -49,12 +49,15 @@ export function createTranscription({ peers, publish, now = Date.now, finishTime
     if (!speakers.has(peerId)) speakers.set(peerId, `Speaker ${speakers.size + 1}`);
     return speakers.get(peerId);
   };
-  // The captions before this one, oldest first (corrected, except ones whose correction is still on its way).
+  // The captions before this one, oldest first (corrected, except ones whose correction is still on its way), with each
+  // speaker's uninterrupted captions joined into one line, as the pages show them.
   function earlier(entry) {
-    const lines = []; let chars = 0;
-    for (let i = history.indexOf(entry) - 1; i >= 0 && lines.length < CONTEXT_LINES; i--) {
+    const lines = []; let chars = 0, count = 0;
+    for (let i = history.indexOf(entry) - 1; i >= 0 && count < CONTEXT_LINES; i--, count++) {
       chars += history[i].text.length; if (chars > CONTEXT_CHARS) break;
-      lines.unshift({ speaker: speaker(history[i].peerId), text: history[i].text });
+      const line = { speaker: speaker(history[i].peerId), text: history[i].text };
+      if (lines[0]?.speaker === line.speaker) lines[0].text = `${line.text} ${lines[0].text}`;
+      else lines.unshift(line);
     }
     return lines;
   }
@@ -74,7 +77,9 @@ export function createTranscription({ peers, publish, now = Date.now, finishTime
         pausedUntil = now() + (result.retryAfterMs || LIMIT_PAUSE_MS);
         publish('transcriptionWarning', { message: 'Gemini’s request limit was reached, so captions are shown as recognized for now.' });
       }
-      if (result.changed) entry.text = result.text.slice(0, 2000);
+      // All background, another participant's voice or noise: not shown, and not used as context.
+      if (result.omitted) { const at = history.indexOf(entry); if (at >= 0) history.splice(at, 1); }
+      else if (result.changed) entry.text = result.text.slice(0, 2000);
     } catch {} finally { correcting--; share(entry); maybeFinish(); }
   }
   // The session ends once every computer has sent its last speech and every correction has come back.

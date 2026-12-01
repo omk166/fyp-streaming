@@ -96,6 +96,10 @@ try {
   for (const page of [hostPage, guestPage]) {
     const received = await page.evaluate(() => window.captionsReceived);
     assert.ok(received.length && !received.some(text => text.includes('hello')), `only corrected captions: ${received}`);
+    // One paragraph per uninterrupted speaker: two paragraphs in a row are never the same person.
+    const speakers = await page.$$eval('#transcript p', ps => ps.map(p => p.textContent.match(/^\[[\d:]+\] ([^:]+):/)[1]));
+    // (Both fake participants talk at once here, so their captions alternate; tests/transcription.test.mjs checks the joining.)
+    assert.ok(speakers.length && speakers.every((name, i) => name !== speakers[i - 1]), `paragraphs: ${speakers}`);
   }
   assert.match(await hostPage.locator('#transcriptionCorrection').textContent(), /Google Gemini/);
   assert.ok(geminiRequests.every(r => r.key === 'test-key'));
@@ -131,7 +135,7 @@ try {
   }
   assert.ok((await hostPage.evaluate(() => window.sentToServer)).some(m => m.method === 'transcriptionText'));
   assert.deepEqual(errors, []);
-  console.log('Transcription UI passed: local service status, consent, local recognition, text-only relay, Gemini correction with context, export, withdrawal, normal stop, call continuity.');
+  console.log('Transcription UI passed: local service status, consent, local recognition, text-only relay, Gemini correction with context, one paragraph per speaker, export, withdrawal, normal stop, call continuity.');
 } finally {
   await browser?.close();
   if (app && app.exitCode === null) { const exited = new Promise(resolve => app.once('exit', resolve)); app.kill(); await exited; }

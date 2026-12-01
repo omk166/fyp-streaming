@@ -5,13 +5,25 @@ export function timestamp(ms, srt = false) {
   const n = Math.max(0, Math.floor(ms));
   return `${String(Math.floor(n / 3600000)).padStart(2, '0')}:${String(Math.floor(n / 60000) % 60).padStart(2, '0')}:${String(Math.floor(n / 1000) % 60).padStart(2, '0')}${srt ? ',' + String(n % 1000).padStart(3, '0') : ''}`;
 }
+// Captions in speech order, with each person's uninterrupted run of captions joined into one paragraph:
+// a new paragraph starts only when someone else speaks.
+export function paragraphs(segments) {
+  const result = [];
+  for (const s of [...segments].sort((a, b) => a.start - b.start)) {
+    const last = result.at(-1), speaker = s.peerId ?? s.username;
+    if (last && last.speaker === speaker) { last.text += ` ${s.text}`; last.end = Math.max(last.end, s.end); }
+    else result.push({ speaker, username: s.username, start: s.start, end: s.end, text: s.text });
+  }
+  return result;
+}
+// TXT: the paragraphs shown in the meeting. SRT: one timed subtitle per caption.
 export function exportTranscript(segments, format) {
-  return [...segments].sort((a, b) => a.start - b.start).map((s, i) => format === 'srt'
-    ? `${i + 1}\n${timestamp(s.start, true)} --> ${timestamp(s.end, true)}\n${s.username}: ${s.text}\n`
-    : `[${timestamp(s.start)}] ${s.username}: ${s.text}`).join('\n');
+  if (format === 'srt') return [...segments].sort((a, b) => a.start - b.start)
+    .map((s, i) => `${i + 1}\n${timestamp(s.start, true)} --> ${timestamp(s.end, true)}\n${s.username}: ${s.text}\n`).join('\n');
+  return paragraphs(segments).map(p => `[${timestamp(p.start)}] ${p.username}: ${p.text}`).join('\n');
 }
 
-export const correctionNotice = model => `Before captions are shown, the meeting server sends the recognized text to Google Gemini (${model}) to fix misheard words, with the last few captions as context and speakers as “Speaker 1”, “Speaker 2”, not names. On Gemini’s free tier, Google may use this text to improve its products.`;
+export const correctionNotice = model => `Before captions are shown, the meeting server sends the recognized text to Google Gemini (${model}) to fix misheard words and leave out background sound, with the last few captions as context and speakers as “Speaker 1”, “Speaker 2”, not names. On Gemini’s free tier, Google may use this text to improve its products.`;
 
 // Speech waiting for this computer's recognizer: 120 windows is about six minutes of continuous speech
 // (each 4 s window brings 3 s of new speech).
@@ -125,7 +137,7 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
   }
   function draw() {
     const list = $('transcript'), following = list.scrollHeight - list.scrollTop - list.clientHeight < 40; list.replaceChildren();
-    for (const s of [...segments.values()].sort((a, b) => a.start - b.start)) {
+    for (const s of paragraphs(segments.values())) {
       const p = document.createElement('p'); p.dir = 'auto'; p.textContent = `[${timestamp(s.start)}] ${s.username}: ${s.text}`; list.append(p);
     }
     if (following) list.scrollTop = list.scrollHeight;

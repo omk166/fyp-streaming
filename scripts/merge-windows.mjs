@@ -72,8 +72,9 @@ if (opts.correct) {
       if (pieces.length) await new Promise(resolve => setTimeout(resolve, Number(opts.every)));
       const context = lines ? pieces.slice(-lines).map(piece => ({ speaker: 'Speaker 1', text: piece })) : [];
       const result = await correct(text, { language: opts.language, glossary, speaker: 'Speaker 1', context, continues: windows[i].continues && i < windows.length - 1 });
-      console.log(`\npiece ${pieces.length + 1} (${result.ms} ms${tokens(result)}): ${text}\n   corrected: ${result.text}${result.kept ? `\n   kept the original: ${result.kept}` : ''}`);
-      pieces.push(result.text);
+      console.log(`\npiece ${i + 1} (${result.ms} ms${tokens(result)}): ${text}\n   corrected: ${result.omitted ? '[omitted as background]' : result.text}${result.kept ? `\n   kept the original: ${result.kept}` : ''}`);
+      // An omitted piece is not shown and not used as context, as on the meeting server.
+      if (!result.omitted) pieces.push(result.text);
     }
     console.log(`\ncorrected piece by piece (${opts.model}, ${lines} context lines): ${pieces.join(' ')}`);
     score(pieces.join(' '), 'corrected ');

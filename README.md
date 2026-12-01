@@ -36,13 +36,16 @@ meeting server, which never receives audio and needs no speech setup. See
 
 Optional caption correction: when the meeting server has `GEMINI_API_KEY` (in `.env`), it sends each
 recognized caption, with the last few captions as context and speakers as "Speaker 1", "Speaker 2"
-(never names), to Gemini (`gemini-3.5-flash-lite`) to fix misheard words. Each caption is held
-until the correction comes back (about 0.65 s) and only the corrected text is shown. If Gemini fails,
+(never names), to Gemini (`gemini-3.5-flash-lite`) to fix misheard words and leave out what is not
+the speaker (a TV, a video, another participant's voice from the loudspeakers, noise turned into
+words). Each caption is held until the correction comes back (about 0.65 s) and only the corrected
+text is shown. Each person's uninterrupted captions are shown, and saved in the TXT download, as one
+paragraph; the SRT download keeps one timed subtitle per caption. If Gemini fails,
 takes over 4 s or the call budget is used up, the recognized text is shown instead. Participants are
 told before they agree. On Gemini's free tier, Google may use the text to improve its products. The
 server makes at most `CAPTION_CORRECTION_RPM` calls a minute (default 15, the free tier's pace; `0`
-for no limit). On a paid key this is also a spending cap: 60 a minute is at most about $0.90 an
-hour. `CAPTION_CORRECTION=off` turns it off. The prompt is `CORRECTION_INSTRUCTIONS` and
+for no limit). On a paid key this is also a spending cap: one person talking non-stop uses about
+20 calls a minute (about $0.40 an hour), and 60 a minute is at most about $1.25 an hour. `CAPTION_CORRECTION=off` turns it off. The prompt is `CORRECTION_INSTRUCTIONS` and
 `correctionRequest()` in `transcript-correction.js`. Results:
 [speech/MODEL-EXPERIMENTS.md](speech/MODEL-EXPERIMENTS.md).
 
@@ -174,7 +177,7 @@ Open `/audio-test` (signed in, like the meeting) or follow the link in **Audio i
 
 ### Validation
 
-`npm test` (84 tests) includes `tests/audio-dsp.test.mjs`, `tests/audio-modes.test.mjs`, `tests/audio-doubletalk.test.mjs`, `tests/audio-bench-timing.test.mjs` and `tests/audio-captions.test.mjs`. They cover the FFT, resampling (pass band, alias rejection, chunk-size independence), delay estimation, DTLN-aec framing and its 384-sample delay, measured chain delay and reference alignment, speech-to-noise, WER, mode constraints, saved preferences, settings read-back, the test page's local speech service settings, and the noise benchmark's timing check (a 20 ms skip mid-capture is measured as 20 ms; a fixed delay, lagging or leading, as none). The caption tests check that the caption copy is the raw microphone delayed by exactly 1247 samples while the far end is silent, the echo-cancelled signal while it plays and for the hold time after, and the microphone itself without echo cancellation. `npm run test:audio-ui` (`scripts/audio-processing.mjs`, Chrome by default, `BROWSER_CHANNEL=msedge` for Edge) runs against a local server on port 3100. It uses Chrome's fake devices with output muted. Set `SPEECH_TEST_WAV` to a spoken 48 kHz WAV for the speech checks; add `NOISE_DB=10` to feed the fake microphone that speech plus pink noise. Its three parts:
+`npm test` (87 tests) includes `tests/audio-dsp.test.mjs`, `tests/audio-modes.test.mjs`, `tests/audio-doubletalk.test.mjs`, `tests/audio-bench-timing.test.mjs` and `tests/audio-captions.test.mjs`. They cover the FFT, resampling (pass band, alias rejection, chunk-size independence), delay estimation, DTLN-aec framing and its 384-sample delay, measured chain delay and reference alignment, speech-to-noise, WER, mode constraints, saved preferences, settings read-back, the test page's local speech service settings, and the noise benchmark's timing check (a 20 ms skip mid-capture is measured as 20 ms; a fixed delay, lagging or leading, as none). The caption tests check that the caption copy is the raw microphone delayed by exactly 1247 samples while the far end is silent, the echo-cancelled signal while it plays and for the hold time after, and the microphone itself without echo cancellation. `npm run test:audio-ui` (`scripts/audio-processing.mjs`, Chrome by default, `BROWSER_CHANNEL=msedge` for Edge) runs against a local server on port 3100. It uses Chrome's fake devices with output muted. Set `SPEECH_TEST_WAV` to a spoken 48 kHz WAV for the speech checks; add `NOISE_DB=10` to feed the fake microphone that speech plus pink noise. Its three parts:
 
 - An offline check through the real worker: the official DTLN-aec sample recordings, and (with `SPEECH_TEST_WAV`) DeepFilterNet3 on that speech plus pink noise at 5 dB SNR.
 - Live switching in a two-participant call, with the read-back checked after every switch and the other participant's received audio checked to keep flowing from the same consumer.

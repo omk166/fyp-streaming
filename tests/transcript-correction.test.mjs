@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createCorrector, correctionRequest } from '../transcript-correction.js';
+import { createCorrector, correctionRequest, CORRECTION_INSTRUCTIONS } from '../transcript-correction.js';
 
 const answering = (text, status = 200) => {
   const calls = [];
@@ -70,4 +70,18 @@ test('a caption cut mid-speech keeps its sentence open, and a request limit says
   const limited = async () => ({ ok: false, status: 429, json: async () => ({ error: { message: 'quota', details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '23.5s' }] } }) });
   const result = await createCorrector({ apiKey: 'k', fetch: limited })('hello');
   assert.deepEqual([result.text, result.retryAfterMs], ['hello', 23500]);
+});
+
+test('background is removed, a caption that is all background is dropped, rewriting is still refused', async () => {
+  assert.match(CORRECTION_INSTRUCTIONS, /mostly in Arabic: Lebanese/);
+  assert.match(CORRECTION_INSTRUCTIONS, /\[OMIT\]/);
+  const answer = text => createCorrector({ apiKey: 'k', fetch: answering(text).fetch });
+  const trimmed = await answer('okay the budget is ready')('okay the budget is ready اشتركوا في القناة');
+  assert.deepEqual([trimmed.text, trimmed.kept], ['okay the budget is ready', undefined], 'removing some words is allowed');
+  const most = await answer('okay the budget')('okay the budget okay the budget okay the budget');
+  assert.deepEqual([most.text, most.kept], ['okay the budget okay the budget okay the budget', 'rewrote 6 of 9 words'], 'removing most of them is not');
+  const dropped = await answer('[OMIT]')('اشتركوا في القناة');
+  assert.deepEqual([dropped.text, dropped.omitted, dropped.changed], ['', true, true]);
+  assert.equal((await answer('"[OMIT]".')('noise words')).omitted, true);
+  assert.match((await answer('okay the price is high now')('okay the budget')).kept, /rewrote 4 of 3/, 'added words count too');
 });
