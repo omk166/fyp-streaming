@@ -7,7 +7,7 @@ COPY server.js ./
 COPY auth.js ./
 COPY rooms.js ./
 COPY recording.js ./
-COPY transcription.js ./
+COPY transcription.js transcript-audio.js transcript-correction.js chat.js ./
 COPY whiteboard.js ./
 COPY audio-test.js ./
 COPY scripts/build-audio.mjs scripts/audio-models.mjs ./scripts/

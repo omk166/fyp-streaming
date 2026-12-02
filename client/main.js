@@ -448,7 +448,7 @@ async function join() {
     for (const id of await rpc('list')) await consume(id);
     state.joined = true; joinProgress(); whiteboard.refresh(); state.joinMs = performance.now() - started;
     recordingControls.update(receivedRecording || info.recording);
-    transcriptionControls.configure(info.speechService);
+    transcriptionControls.configure(info.speechService, info.transcriber && { ...info.transcriber, peerId: info.peerId });
     transcriptionControls.update(receivedTranscription || info.transcription);
     roomControls.refresh();
     event('joined', { joinMs: state.joinMs });

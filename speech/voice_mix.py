@@ -180,21 +180,21 @@ def errors(ref, hyp):
     return d[-1][-1]
 
 
-def run(label, language, url):
-    print(f'{label}: hint {language}, service {url}')
+def run(label, language, url, extra=()):
+    print(f'{label}: hint {language}, {" ".join(extra) or "service " + url}')
     print(f'{"scenario":<14} {"WER":>6} {"extra":>6}  other voices left out')
     for name in SCENARIOS:
         with open(os.path.join(OUT, f'{name}.json')) as f:
             ref = json.load(f)
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, 'windows.json')
-            log = subprocess.run(['node', 'scripts/speech-windows.mjs', os.path.join(OUT, f'{name}.wav'), out, '--language', language,
-                                  '--url', url], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+            log = subprocess.run(['node', '--env-file-if-exists=.env', 'scripts/speech-windows.mjs', os.path.join(OUT, f'{name}.wav'), out, '--language', language,
+                                  '--url', url, *extra], cwd=ROOT, check=True, capture_output=True, text=True).stdout
             merged = subprocess.run(['node', 'scripts/merge-windows.mjs', out], cwd=ROOT, check=True, capture_output=True, text=True).stdout
         joined = re.search(r'^joined: (.*)$', merged, re.M).group(1)
         left_out = sum(float(s) for s in re.findall(r'other voices left out ([\d.]+)s', log))
-        total, extra = errors(words(ref['said']), words(joined))
-        print(f'{name:<14} {100 * total / len(words(ref["said"])):5.1f}% {extra:6d}  {left_out:.1f} s')
+        total, added = errors(words(ref['said']), words(joined))
+        print(f'{name:<14} {100 * total / len(words(ref["said"])):5.1f}% {added:6d}  {left_out:.1f} s')
         print(f'    {joined}')
 
 
@@ -211,11 +211,15 @@ if __name__ == '__main__':
     r.add_argument('--label', default='run')
     r.add_argument('--language', default='auto')
     r.add_argument('--url', default='http://127.0.0.1:8765')
+    r.add_argument('--gemini', action='store_true', help='recognize with Gemini (transcript-audio.js) instead of the local service')
+    r.add_argument('--seconds', default='4', help='window length')
+    r.add_argument('--model', help='Gemini model')
     a = parser.parse_args()
     if a.command == 'build':
         build()
     elif a.command == 'check':
         check({'same': a.same, 'keep': a.keep, 'min_seconds': a.min_seconds, 'takeover_db': a.takeover_db})
     else:
-        run(a.label, a.language, a.url)
+        extra = ['--seconds', a.seconds] + (['--gemini'] if a.gemini else []) + (['--model', a.model] if a.model else [])
+        run(a.label, a.language, a.url, extra)
     sys.stdout.flush()

@@ -10,23 +10,34 @@ import * as mediasoup from 'mediasoup';
 import { createAuth } from './auth.js';
 import { createRoomAccess } from './rooms.js';
 import { createRoomRecording } from './recording.js';
-import { createTranscription, createCallBudget } from './transcription.js';
+import { createTranscription, createCallBudget, MAX_AUDIO_WAIT_MS } from './transcription.js';
 import { createCorrector, DEFAULT_CORRECTION_MODEL } from './transcript-correction.js';
+import { createTranscriber, DEFAULT_TRANSCRIBE_MODEL } from './transcript-audio.js';
 import { createWhiteboard } from './whiteboard.js';
 import { privateMessage } from './chat.js';
 import { createAudioTest } from './audio-test.js';
-// Transcription runs on each participant's computer; pages send audio to this local speech service
-// (speech/service.py) and only text to this server. Override for tests or a non-default port.
+// Who recognizes speech for live captions. gemini (the default when GEMINI_API_KEY is set): pages send their speech to this
+// server, which passes it to Google Gemini; nobody installs anything. local: each participant's own computer (speech/service.py),
+// and only text reaches this server. Participants are told which before they agree.
+const engine = process.env.TRANSCRIPTION_ENGINE || (process.env.GEMINI_API_KEY ? 'gemini' : 'local');
+if (!['gemini', 'local'].includes(engine)) throw Error('TRANSCRIPTION_ENGINE must be gemini or local');
+const geminiApi = process.env.GEMINI_API_URL ? { api: process.env.GEMINI_API_URL } : {};
+const transcribeModel = process.env.TRANSCRIPTION_MODEL || DEFAULT_TRANSCRIBE_MODEL;
+const transcriber = engine === 'gemini' ? { model: transcribeModel, transcribe: createTranscriber({ apiKey: process.env.GEMINI_API_KEY, model: transcribeModel, ...geminiApi }) } : null;
+// Calls a minute for the whole server, also a spending cap; someone talking non-stop uses about 20. 0 means no limit.
+const transcribeBudget = createCallBudget(Number(process.env.TRANSCRIPTION_RPM ?? 60), Date.now, MAX_AUDIO_WAIT_MS);
+// The local speech service pages use with TRANSCRIPTION_ENGINE=local, and the audio test page always. Override for tests or a
+// non-default port.
 const speechService = new URL(process.env.LOCAL_SPEECH_URL || 'http://127.0.0.1:8765').origin;
-// Recognized text is corrected by Gemini when GEMINI_API_KEY is set (CAPTION_CORRECTION=off turns it off).
+// With local recognition, the text is corrected by Gemini when GEMINI_API_KEY is set (CAPTION_CORRECTION=off turns it off).
 // Participants are told before they agree to transcription. GEMINI_API_URL is for tests only.
 const correctionModel = process.env.CAPTION_CORRECTION_MODEL || DEFAULT_CORRECTION_MODEL;
-const corrector = process.env.GEMINI_API_KEY && process.env.CAPTION_CORRECTION !== 'off' ? { model: correctionModel,
+const corrector = engine === 'local' && process.env.GEMINI_API_KEY && process.env.CAPTION_CORRECTION !== 'off' ? { model: correctionModel,
   // Captions wait for their correction, so a slow answer is given up after 4 s (answered pieces took 0.5-1.9 s).
-  correct: createCorrector({ apiKey: process.env.GEMINI_API_KEY, model: correctionModel, timeoutMs: 4000, ...(process.env.GEMINI_API_URL ? { api: process.env.GEMINI_API_URL } : {}) }) } : null;
+  correct: createCorrector({ apiKey: process.env.GEMINI_API_KEY, model: correctionModel, timeoutMs: 4000, ...geminiApi }) } : null;
 // Gemini's free tier allows few calls a minute per model; set CAPTION_CORRECTION_RPM=0 on a paid key for no limit.
 const correctionBudget = createCallBudget(Number(process.env.CAPTION_CORRECTION_RPM ?? 15));
-console.log(corrector ? `Captions are corrected with ${correctionModel}.` : 'Caption correction is off (set GEMINI_API_KEY to turn it on).');
+console.log(transcriber ? `Speech is transcribed by Google Gemini (${transcribeModel}).` : corrector ? `Speech is recognized on participants' computers. Captions are corrected with ${correctionModel}.` : 'Speech is recognized on participants\' computers. Caption correction is off (set GEMINI_API_KEY to turn it on).');
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 3000);
@@ -55,7 +66,7 @@ async function getRoom(id) {
     const room = { router: await worker.createRouter({ mediaCodecs }), peers: new Set(), activeSpeaker: null, board: { strokes: [], index: new Map(), points: 0, frozen: new Map() } };
     room.whiteboard = createWhiteboard();
     room.recording = createRoomRecording({ peers: room.peers, publish: data => broadcast(room, null, 'recordingState', data) });
-    room.transcription = createTranscription({ peers: room.peers, corrector, budget: correctionBudget, publish: (event, data) => broadcast(room, null, event, data) });
+    room.transcription = createTranscription({ peers: room.peers, corrector, budget: correctionBudget, transcriber, audioBudget: transcribeBudget, publish: (event, data) => broadcast(room, null, event, data) });
     room.audioLevels = await room.router.createAudioLevelObserver({ maxEntries: 1, threshold: -65, interval: 300 });
     room.audioLevels.on('volumes', volumes => {
       const producer = volumes[0]?.producer;
@@ -90,6 +101,26 @@ app.get(['/', '/index.html', '/home'], auth.requireSession, (req, res) => {
   res.set('Cache-Control', 'no-store').sendFile(fileURLToPath(new URL('./public/home.html', import.meta.url)));
 });
 app.get('/meeting', auth.requireSession, (_req, res) => res.set('Cache-Control', 'no-store').sendFile(fileURLToPath(new URL('./public/index.html', import.meta.url))));
+// One speech segment of a participant who agreed to transcription (mono 16 kHz 16-bit WAV, up to 10 s): { text }. Over HTTP
+// because a connection's WebSocket messages are handled one at a time, and waiting for Gemini would hold up mute and chat.
+app.post('/api/transcribe', (req, res, next) => {
+  const session = auth.getSession(req);
+  if (!session) return res.status(401).json({ error: 'Please log in or continue as guest.' });
+  if (!auth.sameOrigin(req)) return res.status(403).json({ error: 'Please use the meeting website.' });
+  req.peer = [...rooms.values()].flatMap(room => [...room.peers]).find(p => p.id === req.headers['x-meeting-peer'] && p.ws.sessionHash === session.hash);
+  if (!req.peer) return res.status(403).json({ error: 'Join the meeting first.' });
+  next();
+}, express.raw({ type: 'audio/wav', limit: 44 + 10 * 32000 }), async (req, res) => {
+  const wav = req.body;
+  if (!Buffer.isBuffer(wav) || wav.length < 44 + 3200 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.readUInt16LE(22) !== 1 || wav.readUInt32LE(24) !== 16000 || wav.readUInt16LE(34) !== 16) return res.status(400).json({ error: 'Expected mono 16 kHz 16-bit WAV' });
+  // The page gives up (withdrawn consent, left the call): stop the call to Gemini too.
+  const gone = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) gone.abort(); });
+  try {
+    res.set('Cache-Control', 'no-store').json(await req.peer.room.transcription.audio(req.peer, { id: req.headers['x-speech-session'], language: req.headers['x-speech-language'],
+      continues: req.headers['x-speech-continues'] === '1', signal: gone.signal }, wav));
+  } catch (error) { if (!gone.signal.aborted) res.status(/consent/.test(error.message) ? 403 : 502).json({ error: error.message }); }
+});
 app.use(createAudioTest({ auth, speechService }));
 app.use(express.static('public', { index: false }));
 app.get('/health', (_req, res) => res.json({ ok: true, rooms: rooms.size }));
@@ -156,7 +187,7 @@ async function action(peer, method, data) {
     room.recording.membershipChanged();
     room.transcription.membershipChanged();
     broadcast(peer.room, peer, 'participant', participant(peer));
-    return { whiteboard: room.whiteboard.snapshot(), transcription: room.transcription.snapshot(), speechService, room: access, recording: room.recording.snapshot(), activeSpeaker: peer.room.activeSpeaker, routerRtpCapabilities: peer.room.router.rtpCapabilities, peerId: peer.id, username: peer.username, participants: [...peer.room.peers].map(participant), board: peer.room.board.strokes, frozen: [...peer.room.board.frozen].map(([target, image]) => ({ target, image })) };
+    return { whiteboard: room.whiteboard.snapshot(), transcription: room.transcription.snapshot(), speechService, transcriber: transcriber && { model: transcribeModel }, room: access, recording: room.recording.snapshot(), activeSpeaker: peer.room.activeSpeaker, routerRtpCapabilities: peer.room.router.rtpCapabilities, peerId: peer.id, username: peer.username, participants: [...peer.room.peers].map(participant), board: peer.room.board.strokes, frozen: [...peer.room.board.frozen].map(([target, image]) => ({ target, image })) };
   }
   const room = peer.room;
   if (!room) throw Error('Join first');

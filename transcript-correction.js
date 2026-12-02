@@ -10,7 +10,7 @@ export const CORRECTION_LANGUAGES = ['auto', 'apc_Arab', 'arb_Arab', 'eng_Latn']
 // really said four times.
 const MAX_CHANGED_WORDS = 0.5;
 
-const LANGUAGE_NAMES = {
+export const LANGUAGE_NAMES = {
   auto: 'Arabic and/or English, possibly mixed in one sentence',
   apc_Arab: 'Lebanese (North Levantine) Arabic, possibly mixed with English',
   arb_Arab: 'Modern Standard Arabic',

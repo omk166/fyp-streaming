@@ -1,5 +1,8 @@
 # Local transcription (Omnilingual ASR)
 
+> Used when the meeting server runs with `TRANSCRIPTION_ENGINE=local`, or has no `GEMINI_API_KEY`. With `gemini`, Google Gemini
+> recognizes the speech instead and nothing here needs to be installed or started (see the main README).
+
 Live transcription runs on **each participant's own computer**. The meeting page cuts
 the microphone into speech windows (AudioWorklet, mono 16 kHz; see **Windows** below) and sends
 them over loopback to a local speech service, `speech/service.py`. The service runs

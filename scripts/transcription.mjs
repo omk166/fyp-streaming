@@ -45,7 +45,7 @@ try {
   app = spawn(process.execPath, ['server.js'], { env: { ...process.env,
     HOST: '127.0.0.1', PORT: '3197', MEDIA_PORT: '41997', SCREEN_PEN: '0', AUTH_DB_PATH: join(temp, 'auth.sqlite'),
     LOCAL_SPEECH_URL: `http://127.0.0.1:${speech.address().port}`,
-    GEMINI_API_KEY: 'test-key', GEMINI_API_URL: `http://127.0.0.1:${gemini.address().port}`, CAPTION_CORRECTION: 'on' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    TRANSCRIPTION_ENGINE: 'local', GEMINI_API_KEY: 'test-key', GEMINI_API_URL: `http://127.0.0.1:${gemini.address().port}`, CAPTION_CORRECTION: 'on' }, stdio: ['ignore', 'pipe', 'pipe'] });
   app.stdout.on('data', data => { logs += data; }); app.stderr.on('data', data => { logs += data; });
   for (let i = 0; i < 100; i++) {
     if (await fetch(base + '/health').then(r => r.ok).catch(() => false)) break;

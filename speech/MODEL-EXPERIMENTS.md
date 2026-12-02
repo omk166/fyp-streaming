@@ -622,6 +622,22 @@ instead of about 2 s.
 - **Synthetic voices** are more consistent than real ones. **Not yet tested with real people in a
   room.**
 
+## Gemini alone, without Omnilingual (2 Dec, for the user to try)
+
+**Change.** `TRANSCRIPTION_ENGINE=gemini`: each 4 s window goes as audio through the meeting server to `gemini-3.5-flash-lite`
+(`transcript-audio.js`), which hears the speech and knows the last captions, so there is no separate correction and nothing
+to install. The voice filter doesn't run (it is part of the local service). The volume gate and loop cut in the page still do.
+
+**First look only.** The benchmark was stopped at the user's request, so these are single runs:
+- **Arabic recording** (`arabic-msa.wav`, 22 s in one clip): `gemini-3.5-flash-lite` and `gemini-3.5-transcribe` both wrote
+  every word correctly. `gemini-3.8-flash` answered 503.
+- **Others in pauses, −10 dB:** 4 s windows 43.5% WER with 18 extra words (two sentences of the others, from windows where only
+  they talk). With Omnilingual and the voice filter it was 2.2% with 0 extra, and with the filter off 167.4% with 73 extra. 8 s windows
+  56.5% with 1 extra, but much of the participant's own speech was missing, so 4 s windows are used.
+- **Others in pauses, −4 dB,** 4 s windows: again two of the others' sentences came through (not scored). 1.1–1.6 s a window,
+  544 input and 7 output tokens on average, which is about $0.0002 a window on a paid key ($0.30 and $2.50 per million).
+- Not run: the other two scenarios, noise, Lebanese dialect, real voices, the live page.
+
 ## Files changed
 
 | File | Change |
