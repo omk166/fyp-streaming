@@ -622,11 +622,14 @@ instead of about 2 s.
 - **Synthetic voices** are more consistent than real ones. **Not yet tested with real people in a
   room.**
 
-## Gemini alone, without Omnilingual (2 Dec, for the user to try)
+## Gemini alone, without Omnilingual (2 Dec, tried and dropped)
 
-**Change.** `TRANSCRIPTION_ENGINE=gemini`: each 4 s window goes as audio through the meeting server to `gemini-3.5-flash-lite`
-(`transcript-audio.js`), which hears the speech and knows the last captions, so there is no separate correction and nothing
-to install. The voice filter doesn't run (it is part of the local service). The volume gate and loop cut in the page still do.
+**Outcome.** The user tried it and went back to Omnilingual with Gemini correcting the text: too expensive. The code was removed. It is in
+commit `c37d9c8` (`transcript-audio.js`, `client/meeting-speech.js`, `TRANSCRIPTION_ENGINE`).
+
+**What it did.** `TRANSCRIPTION_ENGINE=gemini`: each 4 s window went as audio through the meeting server to `gemini-3.5-flash-lite`
+(`transcript-audio.js`), which heard the speech and knew the last captions, so there was no separate correction and nothing
+to install. The voice filter didn't run (it is part of the local service). The volume gate and loop cut in the page still did.
 
 **First look only.** The benchmark was stopped at the user's request, so these are single runs:
 - **Arabic recording** (`arabic-msa.wav`, 22 s in one clip): `gemini-3.5-flash-lite` and `gemini-3.5-transcribe` both wrote

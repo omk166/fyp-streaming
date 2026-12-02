@@ -22,7 +22,7 @@ const temp = await mkdtemp(join(tmpdir(), 'fyp-speech-real-'));
 let app, browser, logs = '';
 try {
   app = spawn(process.execPath, ['server.js'], { env: { ...process.env, HOST: '127.0.0.1', PORT: '3198', MEDIA_PORT: '41998', SCREEN_PEN: '0',
-    AUTH_DB_PATH: join(temp, 'auth.sqlite'), TLS_CERT: '', TLS_KEY: '', LOCAL_SPEECH_URL: speechUrl, TRANSCRIPTION_ENGINE: 'local' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    AUTH_DB_PATH: join(temp, 'auth.sqlite'), TLS_CERT: '', TLS_KEY: '', LOCAL_SPEECH_URL: speechUrl }, stdio: ['ignore', 'pipe', 'pipe'] });
   app.stdout.on('data', data => { logs += data; }); app.stderr.on('data', data => { logs += data; });
   for (let i = 0; i < 100; i++) {
     if (await fetch(base + '/health').then(r => r.ok).catch(() => false)) break;

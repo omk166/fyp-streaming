@@ -27,20 +27,8 @@ after leaving, until the next meeting replaces them, sign-out, or tab closure.
 This uses temporary browser session storage, not a server transcript archive.
 Existing local recording downloads finish before the redirect.
 
-Live Arabic/English transcription has separate unanimous consent, speaker labels and TXT/SRT downloads.
-`TRANSCRIPTION_ENGINE` in the server's `.env` says who recognizes the speech:
-
-- **`gemini`** (the default when `GEMINI_API_KEY` is set). Pages send their speech, 4 s at a time with 1 s of overlap, to the
-  meeting server (`POST /api/transcribe`), which passes it to Google Gemini (`gemini-3.5-flash-lite`, or `TRANSCRIPTION_MODEL`)
-  with the last few captions as context and speakers as "Speaker 1", "Speaker 2". The prompt (`transcript-audio.js`) asks for only
-  the closest voice. Participants install nothing. **Their audio goes to Google**; they are told before they agree, and on
-  Gemini's free tier Google may use it to improve its products. The server checks consent for every segment, stores no audio and makes at most
-  `TRANSCRIPTION_RPM` calls a minute (default 60, `0` for no limit). When Gemini is busy or its limit is reached, captions are
-  delayed, and a segment is lost, with a warning, after three failed tries.
-- **`local`**. Speech is recognized on each participant's own computer, as described next. The voice filter
-  (`speech/speaker.py`) works only here.
-
-With `local`, each participant
+Live Arabic/English transcription runs on each participant's own computer, with
+separate unanimous consent, speaker labels and TXT/SRT downloads. Each participant
 runs a local Omnilingual ASR service (`omniASR_LLM_1B_v2` by default, `npm run speech`); the page
 sends it their microphone's speech segments and sends only the recognized text to the
 meeting server, which never receives audio and needs no speech setup. See
@@ -52,7 +40,7 @@ room) and says how many segments it left out. After recognition, a phrase repeat
 anyone talks (more than 4 words a second, the recognizer stuck in a loop) is kept once
 (`client/speech-filter.js`).
 
-Optional caption correction (with `local` only): when the meeting server has `GEMINI_API_KEY` (in `.env`), it sends each
+Optional caption correction: when the meeting server has `GEMINI_API_KEY` (in `.env`), it sends each
 recognized caption, with the last few captions as context and speakers as "Speaker 1", "Speaker 2"
 (never names), to Gemini (`gemini-3.5-flash-lite`) to fix misheard words and leave out what is not
 the speaker (a TV, a video, another participant's voice from the loudspeakers, noise turned into

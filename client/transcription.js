@@ -1,5 +1,4 @@
 import { createLocalSpeech, speechProblem } from './local-speech.js';
-import { createMeetingSpeech } from './meeting-speech.js';
 import { createMerger } from './transcript-merge.js';
 import { createLevelGate, collapseLoops } from './speech-filter.js';
 
@@ -27,19 +26,15 @@ export function exportTranscript(segments, format) {
 
 export const correctionNotice = model => `Before captions are shown, the meeting server sends the recognized text to Google Gemini (${model}) to fix misheard words and leave out background sound, with the last few captions as context and speakers as “Speaker 1”, “Speaker 2”, not names. On Gemini’s free tier, Google may use this text to improve its products.`;
 
-// What people read before they agree, when Gemini recognizes the speech: their voice itself goes to Google.
-export const geminiConsent = model => `The host wants to transcribe everyone’s microphones. While you speak, your microphone audio is sent a few seconds at a time to the meeting server and on to Google Gemini (${model}), which writes it down, with the last few captions as context and speakers as “Speaker 1”, “Speaker 2”, not names. People talking near your microphone may be heard too. The text is shared with everyone in this call. On Gemini’s free tier, Google may use the audio and text to improve its products.`;
-
 // Speech waiting for this computer's recognizer: 120 windows is about six minutes of continuous speech
 // (each 4 s window brings 3 s of new speech).
 const MAX_QUEUE = 120;
 
-// Live transcription. The microphone is cut into speech segments in an AudioWorklet and recognized by Gemini through the
-// meeting server (meeting-speech.js) or by the speech service on this computer (local-speech.js). The page joins the
-// segments' texts and sends them to the meeting server, which shares them with the room.
+// Live transcription. The microphone is cut into speech segments in an AudioWorklet, recognized by the speech
+// service on this computer, and only the text goes to the meeting server, which shares it with the room.
 export function setupTranscription({ $, state, rpc, microphone, notice, createSpeech = createLocalSpeech }) {
   let current = { phase: 'idle' }, segments = new Map(), ctx, source, capture, silent, generation = 0, starting = false, captureTrack = null;
-  let speech = null, gemini = null, health = { status: 'unknown' }, healthTimer = null, queue = [], working = null, idleWaiters = [];
+  let speech = null, health = { status: 'unknown' }, healthTimer = null, queue = [], working = null, idleWaiters = [];
   const merger = createMerger();
   // Speech much quieter than this person's own voice is other people in the room: not recognized (speech-filter.js).
   const gate = createLevelGate();
@@ -47,9 +42,8 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
   const render = () => {
     const active = current.phase === 'recording', pending = current.phase === 'consent', finishing = current.phase === 'finishing', owner = state.room?.role === 'owner';
     $('transcriptionStatus').textContent = finishing ? 'Finishing: each computer is transcribing its remaining speech…' : active ? 'Transcription active' : pending ? 'Waiting for everyone to agree…' : 'Transcription stopped';
-    $('transcriptionService').textContent = gemini ? `Speech is recognized by Google Gemini (${gemini.model}). Nothing to install on this computer.` : health.status === 'ready' ? `Speech recognized on this computer: ${health.model} (${health.device}).${health.languageHints === false ? ' This model detects the language itself, so the language choice does not change it.' : ''}`
+    $('transcriptionService').textContent = health.status === 'ready' ? `Speech recognized on this computer: ${health.model} (${health.device}).${health.languageHints === false ? ' This model detects the language itself, so the language choice does not change it.' : ''}`
       : health.status === 'unknown' || !speech ? 'Speech is recognized on each participant’s own computer.' : speechProblem(health, speech.url, location.origin);
-    if (gemini) $('transcriptionConsentText').textContent = geminiConsent(gemini.model);
     if (health.status === 'ready') $('transcriptionService').textContent += { on: ' Only your voice is captioned: other people talking near your microphone are left out.',
       unavailable: ' The voice filter did not load (see the speech service window), so people talking near your microphone may be captioned too.' }[health.voiceFilter] || '';
     $('transcriptionConsentNote').textContent = health.status === 'unknown' || health.status === 'ready' || !speech ? '' : speechProblem(health, speech.url, location.origin);
@@ -75,12 +69,12 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
   }
   const progress = () => {
     const jobs = [...queue, ...(working ? [working.job] : [])], seconds = Math.round(jobs.reduce((sum, job) => sum + job.duration, 0) / 1000);
-    $('transcriptionQueue').textContent = [jobs.length ? `${gemini ? 'Gemini' : 'This computer'} is transcribing ${jobs.length} speech segment(s), about ${seconds} s of audio. Captions may be delayed.` : '',
+    $('transcriptionQueue').textContent = [jobs.length ? `This computer is transcribing ${jobs.length} speech segment(s), about ${seconds} s of audio. Captions may be delayed.` : '',
       skipped ? `Left out ${skipped} segment(s) much quieter than your voice (people talking in the background).` : '',
       otherVoices >= 1 ? `Left out ${Math.round(otherVoices)} s of other people’s voices.` : ''].filter(Boolean).join(' ');
   };
   function enqueue(job) {
-    if (queue.length >= MAX_QUEUE) { warning(`${gemini ? 'Gemini' : 'This computer'} cannot keep up with live transcription, so some speech was skipped.`); return; }
+    if (queue.length >= MAX_QUEUE) { warning('This computer cannot keep up with live transcription, so some speech was skipped.'); return; }
     queue.push(job); progress();
     if (!working) pump();
   }
@@ -91,7 +85,7 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
       working = { job, controller }; progress();
       try {
         // Only a service with the voice filter accepts the session header (an older one would refuse the request).
-        const { text: recognized, otherVoiceSeconds } = await speech.recognize(job.samples, job.language, { signal: controller.signal, continues: job.continues, session: gemini || health.voiceFilter ? job.id : undefined });
+        const { text: recognized, otherVoiceSeconds } = await speech.recognize(job.samples, job.language, { signal: controller.signal, session: health.voiceFilter ? job.id : undefined });
         otherVoices += otherVoiceSeconds;
         if (controller.signal.aborted || job.id !== current.id) { merger.reset(); continue; }
         // Overlapping windows repeat about a second of speech; show each word once.
@@ -198,12 +192,8 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
   render();
   function warning(message) { $('transcriptionWarning').textContent = message; notice(message); }
   return { update, segment, warning,
-    // The meeting server tells each page who recognizes speech: Gemini ({ model, peerId }), or the local speech service
-    // expected at url (LOCAL_SPEECH_URL).
-    configure(url, meeting = null) {
-      gemini = meeting; speech = meeting ? createMeetingSpeech(meeting) : url ? createSpeech(url) : null;
-      health = speech?.health || { status: 'unknown' }; render();
-    },
+    // The meeting server tells each page where its local speech service is expected (LOCAL_SPEECH_URL).
+    configure(url) { speech = url ? createSpeech(url) : null; health = { status: 'unknown' }; render(); },
     downloads() { return segments.size ? { txt: exportTranscript([...segments.values()], 'txt'), srt: exportTranscript([...segments.values()], 'srt') } : null; },
     flush({ id }) {
       if (id !== current.id) return;

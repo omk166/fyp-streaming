@@ -252,15 +252,9 @@
     "semantic_hash": ""
   },
   "client/main.js": {
-    "mtime": 1796218951.6444929,
-    "seen": 1796218999.426795,
-    "ast_hash": "c898c4d6e9a2514f60f8908f26f968c3",
-    "semantic_hash": ""
-  },
-  "client/meeting-speech.js": {
-    "mtime": 1796218951.6050959,
-    "seen": 1796218999.426796,
-    "ast_hash": "d845fc1d8379d1ec45ec5d29dbf1f816",
+    "mtime": 1796219369.1481597,
+    "seen": 1796219376.4222631,
+    "ast_hash": "4e943b109eb5e3a48837d42640322031",
     "semantic_hash": ""
   },
   "client/recording-controls.js": {
@@ -294,9 +288,9 @@
     "semantic_hash": ""
   },
   "client/transcription.js": {
-    "mtime": 1796218951.6446896,
-    "seen": 1796218999.4268,
-    "ast_hash": "1419558970e465a9dc66dad0c562a427",
+    "mtime": 1796219369.148371,
+    "seen": 1796219376.422268,
+    "ast_hash": "933fe325cd28e162aa0a81891f8dfbed",
     "semantic_hash": ""
   },
   "client/ui.js": {
@@ -576,9 +570,9 @@
     "semantic_hash": ""
   },
   "scripts/speech-windows.mjs": {
-    "mtime": 1796218603.7607224,
-    "seen": 1796218999.426833,
-    "ast_hash": "c3ad21069855c31aabfa03abab963f85",
+    "mtime": 1796219369.1492007,
+    "seen": 1796219376.422307,
+    "ast_hash": "75bf531697d05f55b5110aea2344170b",
     "semantic_hash": ""
   },
   "scripts/start-lan.ps1": {
@@ -600,15 +594,15 @@
     "semantic_hash": ""
   },
   "scripts/transcription-real.mjs": {
-    "mtime": 1796218951.6455638,
-    "seen": 1796218999.426836,
-    "ast_hash": "1bd404315c6ec465fc19fb1d4b1ec2ce",
+    "mtime": 1796219369.149413,
+    "seen": 1796219376.4223099,
+    "ast_hash": "f932797ca8f216b81ea0081eacff708b",
     "semantic_hash": ""
   },
   "scripts/transcription.mjs": {
-    "mtime": 1796218951.6452885,
-    "seen": 1796218999.426836,
-    "ast_hash": "2988300c0861381bb600dc96c5fea940",
+    "mtime": 1796219369.149759,
+    "seen": 1796219376.4223108,
+    "ast_hash": "30ad22c2de9bc5316ac1621b375146a5",
     "semantic_hash": ""
   },
   "scripts/ui-redesign.mjs": {
@@ -624,9 +618,9 @@
     "semantic_hash": ""
   },
   "server.js": {
-    "mtime": 1796218951.6440759,
-    "seen": 1796218999.426839,
-    "ast_hash": "a0cb175d602d7567c6c6677589f244da",
+    "mtime": 1796219369.149943,
+    "seen": 1796219376.422313,
+    "ast_hash": "39d1b19cacca965ada9a6fdb0102731d",
     "semantic_hash": ""
   },
   "speech/benchmark.py": {
@@ -678,9 +672,9 @@
     "semantic_hash": ""
   },
   "speech/voice_mix.py": {
-    "mtime": 1796218951.6457458,
-    "seen": 1796218999.4268448,
-    "ast_hash": "ad0f547c291f31f918da38495c5dfbc1",
+    "mtime": 1796219369.1504536,
+    "seen": 1796219376.4223208,
+    "ast_hash": "2c88fbee1b8cca28909e926d45dddf92",
     "semantic_hash": ""
   },
   "tests/audio-bench-timing.test.mjs": {
@@ -773,22 +767,16 @@
     "ast_hash": "67b6e41d6724148fcc9c23a228f261ed",
     "semantic_hash": ""
   },
-  "transcript-audio.js": {
-    "mtime": 1796218951.6432052,
-    "seen": 1796218999.426856,
-    "ast_hash": "943847c32e755ad453cd682cf6f79e0a",
-    "semantic_hash": ""
-  },
   "transcript-correction.js": {
-    "mtime": 1796218603.7604253,
-    "seen": 1796218999.426857,
-    "ast_hash": "609840a4d0b3324b22296d43cad13e41",
+    "mtime": 1796219369.1506464,
+    "seen": 1796219376.422334,
+    "ast_hash": "842ddf01383eaa9bded40660be6109bf",
     "semantic_hash": ""
   },
   "transcription.js": {
-    "mtime": 1796218951.6436372,
-    "seen": 1796218999.426857,
-    "ast_hash": "a3225ee8edf2c1a415871da0071aaa55",
+    "mtime": 1796219369.1508386,
+    "seen": 1796219376.422335,
+    "ast_hash": "5c20ded0f9a67157d82c07cce687f129",
     "semantic_hash": ""
   },
   "whiteboard.js": {
@@ -810,9 +798,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796218992.892358,
-    "seen": 1796218999.42686,
-    "ast_hash": "95c3d5e6ee58ed369080325ec540fc4e",
+    "mtime": 1796219369.147861,
+    "seen": 1796219376.422338,
+    "ast_hash": "2608bfc0a4654768ba83cc4983df2087",
     "semantic_hash": ""
   },
   "artifacts/NETWORK_RESULTS.md": {
@@ -906,9 +894,9 @@
     "semantic_hash": ""
   },
   "public/index.html": {
-    "mtime": 1796218951.64499,
-    "seen": 1796218999.426871,
-    "ast_hash": "4225c4ef852900f44385da78f60d107f",
+    "mtime": 1796219369.148565,
+    "seen": 1796219376.4223518,
+    "ast_hash": "da186a4b37cef733033fed2c926267e4",
     "semantic_hash": ""
   },
   "requirements-report.txt": {
@@ -924,15 +912,15 @@
     "semantic_hash": ""
   },
   "speech/MODEL-EXPERIMENTS.md": {
-    "mtime": 1796218992.8929567,
-    "seen": 1796218999.4268732,
-    "ast_hash": "99faf9959403997d5420a8f70e286882",
+    "mtime": 1796219369.175001,
+    "seen": 1796219376.422355,
+    "ast_hash": "e89f23b40b367512a59b09da5f2e68be",
     "semantic_hash": ""
   },
   "speech/README.md": {
-    "mtime": 1796218992.892664,
-    "seen": 1796218999.4268742,
-    "ast_hash": "ba01ef12d83792e06aeb2d22c4656f8a",
+    "mtime": 1796219369.1502626,
+    "seen": 1796219376.422355,
+    "ast_hash": "0865155b850cdaa4df61060a952af359",
     "semantic_hash": ""
   },
   "speech/requirements.txt": {
