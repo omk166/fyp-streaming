@@ -142,9 +142,10 @@ export function setupUI({ $ }) {
 
   // ---- Preferred language: chosen in the lobby, remembered on this device, and used as the caption language.
   // (When translated captions/speech arrive, this is also the language people will hear.)
-  // Values are Omnilingual ASR codes; 'ar'/'en' were saved before transcription moved to Omnilingual ASR.
+  // Values are Omnilingual ASR codes; only English or Arabic, one at a time (mixed speech is not supported yet).
+  // 'ar'/'en' were saved before transcription moved to Omnilingual ASR; the old Modern Standard Arabic choice is now Arabic.
   try {
-    const stored = localStorage.getItem('preferred-language'), saved = { ar: 'apc_Arab', en: 'eng_Latn' }[stored] || stored;
+    const stored = localStorage.getItem('preferred-language'), saved = { ar: 'apc_Arab', en: 'eng_Latn', arb_Arab: 'apc_Arab' }[stored] || stored;
     if (saved && [...$('preferredLanguage').options].some(o => o.value === saved)) $('preferredLanguage').value = saved;
   } catch {}
   const syncLanguage = (from, to) => {

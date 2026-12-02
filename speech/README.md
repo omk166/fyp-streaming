@@ -91,11 +91,11 @@ pane (**My speech language**); the two stay in sync. The choice only matters wit
 LLM model, such as the default. CTC models ignore it, and the transcript pane says so. With an LLM
 model, the choice is passed to the recognizer as an Omnilingual language code:
 
-- **Arabic + English (mixed)** (no hint): the model chooses the language. Use it for mixed
-  Arabic/English speech. Omnilingual recommends a hint when one applies, so check the
-  quality on your own speech.
-- **Lebanese / Levantine Arabic** `apc_Arab`, **Modern Standard Arabic** `arb_Arab`,
-  **English** `eng_Latn`.
+- **English** `eng_Latn` and **Arabic** `apc_Arab` (Lebanese / Levantine). A participant speaks one
+  language at a time and switches the choice when they change language; the page sends the current
+  choice with every window, so a switch takes effect on the next one. Mixing both in one
+  sentence is not supported yet (planned for next semester). The service still accepts the older
+  `auto` and `arb_Arab` values.
 
 On a 22-second recording of formal Arabic made with the macOS Arabic voice, LLM 1B got 31 of 32
 words right with any of the three Arabic choices, and so did LLM 300M. Arabic script leaves out

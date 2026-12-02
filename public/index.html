@@ -73,8 +73,8 @@
     <label class="field-label" for="username">Joining as</label>
     <input id="username" readonly maxlength="40" autocomplete="nickname">
     <label class="field-label" for="preferredLanguage">My language</label>
-    <div class="select-wrap"><svg class="ic"><use href="#i-globe"/></svg><select id="preferredLanguage" aria-describedby="languageHint"><option value="auto">Arabic + English (mixed)</option><option value="apc_Arab">Lebanese / Levantine Arabic</option><option value="arb_Arab">Modern Standard Arabic</option><option value="eng_Latn">English</option></select></div>
-    <p id="languageHint" class="hint left">The language you speak and want to hear. Captions use it.</p>
+    <div class="select-wrap"><svg class="ic"><use href="#i-globe"/></svg><select id="preferredLanguage" aria-describedby="languageHint"><option value="eng_Latn">English</option><option value="apc_Arab">Arabic</option></select></div>
+    <p id="languageHint" class="hint left">The language you speak and want to hear. Captions use it. Pick one at a time; switch it when you change language.</p>
     <button class="link-btn" type="button" data-open-settings><svg class="ic"><use href="#i-sliders"/></svg>Audio settings</button>
     <label class="sr-only" for="room">Room</label><input id="room" class="sr-only" readonly maxlength="48" tabindex="-1">
     <button id="join" class="primary" type="button" disabled>Join room</button>
@@ -142,7 +142,7 @@
         <p id="transcriptionService" class="muted">Speech is recognized on each participant’s own computer.</p>
         <p id="transcriptionCorrection" class="muted" hidden></p>
         <label class="field-label" for="transcriptionLanguage">My speech language</label>
-        <select id="transcriptionLanguage"><option value="auto">Arabic + English (mixed)</option><option value="apc_Arab">Lebanese / Levantine Arabic</option><option value="arb_Arab">Modern Standard Arabic</option><option value="eng_Latn">English</option></select>
+        <select id="transcriptionLanguage"><option value="eng_Latn">English</option><option value="apc_Arab">Arabic</option></select>
         <div class="row">
           <button id="transcriptionStart" class="primary small" hidden disabled>Start transcription</button>
           <button id="transcriptionStop" class="secondary" hidden>Stop transcription</button>
