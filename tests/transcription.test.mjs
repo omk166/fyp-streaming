@@ -195,7 +195,7 @@ test('local speech client: WAV upload, language hint and service problems', asyn
   const calls = [];
   const fetcher = async (url, options = {}) => {
     calls.push({ url, ...options });
-    if (url.endsWith('/transcribe')) return { ok: true, json: async () => ({ text: '  hello  ' }) };
+    if (url.endsWith('/transcribe')) return { ok: true, json: async () => ({ text: '  hello  ', otherVoiceSeconds: 1.5 }) };
     return { ok: true, json: async () => ({ status: 'ready', model: 'omniASR_LLM_1B_v2', device: 'mps (float16)' }) };
   };
   const speech = createLocalSpeech('http://127.0.0.1:8765', fetcher);
@@ -207,6 +207,9 @@ test('local speech client: WAV upload, language hint and service problems', asyn
   assert.equal(Buffer.from(wav).toString('ascii', 0, 4), 'RIFF');
   assert.equal(new DataView(wav.buffer).getUint32(24, true), 16000);
   assert.equal(wav.length, 44 + 32000);
+  assert.equal(upload.headers['X-Speech-Session'], undefined);
+  assert.deepEqual(await speech.recognize(new Float32Array(16000), 'auto', { session: 'abc' }), { text: 'hello', otherVoiceSeconds: 1.5 });
+  assert.equal(calls.at(-1).headers['X-Speech-Session'], 'abc');
 
   const failing = createLocalSpeech('http://127.0.0.1:8765', async () => ({ ok: false, status: 503, json: async () => ({ error: 'The speech model is still loading' }) }));
   await assert.rejects(failing.transcribe(new Float32Array(16000), 'auto'), /still loading/);

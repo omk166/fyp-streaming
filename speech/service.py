@@ -17,6 +17,7 @@ import numpy as np
 
 from recognition import (LANGUAGES, MAX_SECONDS, SAMPLE_RATE, host_allowed, origin_allowed, recognize,
                          skip_identity_reorder)
+from speaker import SpeakerFilter, load_embedder
 
 parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 parser.add_argument('--allow-origin', action='append', default=[], metavar='URL',
@@ -28,12 +29,16 @@ parser.add_argument('--port', type=int, default=int(os.getenv('SPEECH_PORT', '87
 parser.add_argument('--model', default=os.getenv('SPEECH_MODEL', 'omniASR_LLM_1B_v2'))
 parser.add_argument('--device', default=os.getenv('SPEECH_DEVICE', 'auto'), help='auto, cpu, mps or cuda')
 parser.add_argument('--dtype', default=os.getenv('SPEECH_DTYPE', 'auto'), help='auto, float32, float16 or bfloat16')
+# On by default: captions keep only the voice of the person at this computer (speaker.py).
+parser.add_argument('--voice-filter', action=argparse.BooleanOptionalAction, default=os.getenv('SPEECH_VOICE_FILTER', '1') != '0',
+                    help="leave other people's voices near the microphone out of the captions (default on)")
 args = parser.parse_args()
 origins = {o.rstrip('/') for o in args.allow_origin + os.getenv('SPEECH_ALLOWED_ORIGINS', '').split(',') if o.strip()}
 
 # Omnilingual's CTC models ignore the language hint; only its LLM models are conditioned on it.
-state = {'status': 'loading', 'model': args.model, 'device': None, 'error': None, 'languageHints': '_LLM_' in args.model}
-pipeline = vad = None
+state = {'status': 'loading', 'model': args.model, 'device': None, 'error': None, 'languageHints': '_LLM_' in args.model,
+         'voiceFilter': 'loading' if args.voice_filter else 'off'}
+pipeline = vad = speakers = None
 lock = threading.Lock()
 
 
@@ -55,7 +60,7 @@ def pick_dtype(torch, device):
 
 
 def load():
-    global pipeline, vad
+    global pipeline, vad, speakers
     try:
         import torch
         from omnilingual_asr.models.inference.pipeline import ASRInferencePipeline
@@ -69,6 +74,14 @@ def load():
         if state['languageHints']:
             skip_identity_reorder()
         vad = load_silero_vad()
+        if args.voice_filter:
+            try:
+                # On the CPU, so it does not wait behind the speech model on the GPU.
+                speakers = SpeakerFilter(load_embedder('cpu'))
+                state['voiceFilter'] = 'on'
+            except Exception as error:  # noqa: BLE001 - captions still work, with other voices left in
+                logging.exception('Voice filter failed to load; other voices near the microphone will be captioned too')
+                state.update(voiceFilter='unavailable', voiceFilterError=f'{type(error).__name__}: {error}')
         # One warm-up pass so the first real sentence does not pay for kernel set-up.
         pipeline.transcribe([{'waveform': np.zeros(SAMPLE_RATE, dtype=np.float32), 'sample_rate': SAMPLE_RATE}], lang=[None], batch_size=1)
         state['status'] = 'ready'
@@ -78,11 +91,18 @@ def load():
         state.update(status='failed', error=f'{type(error).__name__}: {error}')
 
 
-def has_speech(samples):
+def speech_only(samples, session, report):
+    """The clip with other people's voices silenced, or None when it holds none of this person's speech."""
     import torch
     from silero_vad import get_speech_timestamps
-    return bool(get_speech_timestamps(torch.from_numpy(samples), vad, sampling_rate=SAMPLE_RATE,
-                                      threshold=0.35, min_speech_duration_ms=150))
+    regions = get_speech_timestamps(torch.from_numpy(samples), vad, sampling_rate=SAMPLE_RATE,
+                                    threshold=0.35, min_speech_duration_ms=150)
+    if not regions:
+        return None
+    if speakers is None:
+        return samples
+    kept, report['otherVoiceSeconds'] = speakers.apply(samples, regions, session)
+    return kept
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -122,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.cors()
         self.send_header('Access-Control-Allow-Methods', 'GET, POST')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Speech-Language')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Speech-Language, X-Speech-Session')
         if self.headers.get('Access-Control-Request-Private-Network') == 'true':
             self.send_header('Access-Control-Allow-Private-Network', 'true')
         self.send_header('Access-Control-Max-Age', '600')
@@ -146,6 +166,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get_content_type() != 'audio/wav':
             return self.respond(415, {'error': 'Expected audio/wav'})
         language = self.headers.get('X-Speech-Language', 'auto')
+        # Each transcription learns the voice at this computer afresh (speaker.py).
+        session = self.headers.get('X-Speech-Session', '')[:100]
         if language not in LANGUAGES:
             return self.respond(400, {'error': f'Language must be one of {", ".join(LANGUAGES)}'})
         try:
@@ -160,17 +182,21 @@ class Handler(BaseHTTPRequestHandler):
             if len(pcm) != wav.getnframes() * 2:
                 return self.respond(400, {'error': 'Truncated PCM audio'})
             samples = np.frombuffer(pcm, dtype='<i2').astype(np.float32) / 32768.0
+        except (ValueError, EOFError, wave.Error):
+            return self.respond(400, {'error': 'Invalid WAV'})
+        except (BrokenPipeError, ConnectionError):
+            return  # The page went away; nothing to answer.
+        try:
             # One recognition at a time; the page already sends its segments one by one.
+            report = {'otherVoiceSeconds': 0.0}
             with lock:
                 started = time.monotonic()
-                text = recognize(pipeline, samples, language, has_speech)
+                text = recognize(pipeline, samples, language, lambda clip: speech_only(clip, session, report))
                 spent = time.monotonic() - started
-            seconds = len(samples) / SAMPLE_RATE
+            seconds, other = len(samples) / SAMPLE_RATE, report['otherVoiceSeconds']
             print(f'Audio {seconds:.2f}s, processing {spent:.2f}s (x{spent / seconds:.2f} real time), hint {language}, '
-                  f'{"speech" if text else "no speech"}', flush=True)
-            self.respond(200, {'text': text, 'seconds': seconds, 'processingSeconds': round(spent, 3)})
-        except (ValueError, EOFError, wave.Error):
-            self.respond(400, {'error': 'Invalid WAV'})
+                  f'{"speech" if text else "no speech"}{f", other voices left out {other:.1f}s" if other else ""}', flush=True)
+            self.respond(200, {'text': text, 'seconds': seconds, 'processingSeconds': round(spent, 3), 'otherVoiceSeconds': round(other, 2)})
         except (BrokenPipeError, ConnectionError):
             pass  # The page went away; nothing to answer.
         except Exception:  # noqa: BLE001

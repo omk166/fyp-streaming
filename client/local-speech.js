@@ -16,12 +16,16 @@ export function createLocalSpeech(url, fetcher = (...args) => fetch(...args)) {
         return { status: running ? 'blocked' : 'offline' };
       }
     },
-    async transcribe(samples, language, signal) {
-      const response = await fetcher(`${url}/transcribe`, { method: 'POST', headers: { 'Content-Type': 'audio/wav', 'X-Speech-Language': language }, body: encodeWav(samples, 16000), signal });
+    // { text, otherVoiceSeconds }. session (the transcription's id) lets the service learn this person's voice afresh for
+    // each transcription; otherVoiceSeconds is how much speech by other people near the microphone it left out.
+    async recognize(samples, language, { signal, session } = {}) {
+      const headers = { 'Content-Type': 'audio/wav', 'X-Speech-Language': language, ...(session ? { 'X-Speech-Session': session } : {}) };
+      const response = await fetcher(`${url}/transcribe`, { method: 'POST', headers, body: encodeWav(samples, 16000), signal });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw Error(body.error || `the speech service answered HTTP ${response.status}`);
-      return typeof body.text === 'string' ? body.text.trim() : '';
+      return { text: typeof body.text === 'string' ? body.text.trim() : '', otherVoiceSeconds: Number(body.otherVoiceSeconds) || 0 };
     },
+    async transcribe(samples, language, signal) { return (await this.recognize(samples, language, { signal })).text; },
   };
 }
 

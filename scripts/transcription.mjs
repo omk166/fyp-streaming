@@ -11,22 +11,23 @@ import { createTestRoom } from './test-room.mjs';
 const temp = await mkdtemp(join(tmpdir(), 'fyp-transcription-'));
 const base = 'http://127.0.0.1:3197';
 let requests = 0, status = 'loading', browser, app, logs = '';
-const origins = new Set(), languages = new Set();
+const origins = new Set(), languages = new Set(), sessions = new Set();
 const speech = createServer(async (req, res) => {
   const origin = req.headers.origin;
   if (origin === base) { res.setHeader('Access-Control-Allow-Origin', origin); res.setHeader('Vary', 'Origin'); }
   if (req.method === 'OPTIONS') {
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST'); res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Speech-Language');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST'); res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Speech-Language, X-Speech-Session');
     res.statusCode = 204; return res.end();
   }
   res.setHeader('Content-Type', 'application/json');
-  if (req.url === '/health') return res.end(JSON.stringify({ status, ready: status === 'ready', model: 'fake-omniASR', device: 'test', languageHints: false }));
+  if (req.url === '/health') return res.end(JSON.stringify({ status, ready: status === 'ready', model: 'fake-omniASR', device: 'test', languageHints: false, voiceFilter: 'on' }));
   const chunks = []; for await (const chunk of req) chunks.push(chunk);
   const wav = Buffer.concat(chunks);
   assert.equal(wav.toString('ascii', 0, 4), 'RIFF'); assert.equal(wav.readUInt32LE(24), 16000);
-  requests++; origins.add(origin); languages.add(req.headers['x-speech-language']);
+  requests++; origins.add(origin); languages.add(req.headers['x-speech-language']); sessions.add(req.headers['x-speech-session']);
   // A different ending each time, like real windows: the page drops words that overlapping windows repeat.
-  res.end(JSON.stringify({ text: `مرحبا hello ${requests}` }));
+  // Every window says the voice filter left out a second of someone else's speech.
+  res.end(JSON.stringify({ text: `مرحبا hello ${requests}`, otherVoiceSeconds: 1 }));
 });
 await new Promise(resolve => speech.listen(0, '127.0.0.1', resolve));
 // A fake Gemini (same REST shape): it answers "Hello," for "hello". Pages should only ever receive the corrected text;
@@ -108,8 +109,11 @@ try {
   assert.ok(requests > 0);
   assert.deepEqual([...origins], [base], 'pages call the local service directly');
   assert.deepEqual([...languages], ['auto']);
+  assert.ok(sessions.size === 1 && [...sessions][0], `each computer's voice filter learns per transcription: ${[...sessions]}`);
   await hostPage.waitForFunction(() => document.querySelector('#transcriptionService').textContent.includes('fake-omniASR'));
   assert.match(await hostPage.locator('#transcriptionService').textContent(), /language choice does not change it/);
+  assert.match(await hostPage.locator('#transcriptionService').textContent(), /Only your voice is captioned/);
+  await hostPage.waitForFunction(() => /Left out \d+ s of other people’s voices/.test(document.querySelector('#transcriptionQueue').textContent));
   const downloading = hostPage.waitForEvent('download'); await hostPage.locator('#transcript-txt').click();
   const download = await downloading; assert.match(await readFile(await download.path(), 'utf8'), /مرحبا Hello/);
 
@@ -127,6 +131,7 @@ try {
   await hostPage.locator('#transcriptionStop').click();
   for (const page of [hostPage, guestPage]) await statusIs(page, 'stopped');
   assert.ok(languages.has('apc_Arab'), 'each participant’s language hint reaches their own recognizer');
+  assert.equal(sessions.size, 2, 'a new transcription starts a new voice-filter session');
 
   for (const page of [hostPage, guestPage]) {
     assert.equal(await page.evaluate(() => window.lab.joined), true);

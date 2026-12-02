@@ -553,6 +553,75 @@ and to leave words when unsure.
   word, للأسابيع → للاثابيع; the run before scored 0%), 10 dB 6.3% → 6.3%, 5 dB 6.3% → 6.3%,
   0 dB 28.1% → 15.6%, reference texts 0% → 0%.
 
+## Voice filter: only the person at the computer is captioned (2 Dec)
+
+**Problem.** After the volume gate, people talking in the room still got into the captions. The
+gate judges a whole 4 s window, so a window passes when any of it is loud, and someone close by is
+not 12 dB quieter anyway.
+
+**Change** (`speech/speaker.py`, in the local service, before recognition). Each window's speech
+(Silero VAD) is cut into pieces of about 1.5 s. Each piece gets an ECAPA-TDNN speaker embedding
+(SpeechBrain `spkrec-ecapa-voxceleb`, 80 MB, 12–24 ms per piece on the M4's CPU). Pieces are grouped
+by voice (cosine ≥ 0.40). Each group is scored by its median level plus its median dip depth, where
+dip depth is how far the quiet 20 ms blocks (15th percentile) fall below the loud ones (90th). Close
+speech dips deeply between syllables, and a distant voice's dips are filled by room echo. The first
+group with 4 s of speech becomes "you". Another group takes over only if it scores 3 dB better.
+After that a piece with cosine < 0.25 to you is silenced, unless it is 3 dB louder than your median.
+When anything is silenced, so is the rest of the window apart from 0.2 s around your kept speech. A
+window with nothing of yours left is not recognized. Neither is one where only < 1.5 s of yours is
+left at its first or last second: the overlapping neighbour window has that speech. Fingerprints stay
+in memory and reset for each transcription (`X-Speech-Session`, the transcription id). Off with
+`--no-voice-filter`.
+
+**Test set** (`speech/voice_mix.py build`, seeded, git-ignored audio in `data/transcription-test/voices/`).
+"You" are macOS Majed (Arabic) close to the microphone: 0.25 s reverberation, direct sound +15 dB.
+Others are six English voices across the room: 0.6 s reverberation, direct sound −3 dB. There is
+−65 dBFS hiss. Scenarios: others talk in every pause 10 dB or 4 dB quieter (by speaking RMS; 66.6 s);
+three others talk before you start (−8 dB, 58.7 s); constant chatter 15 dB below you (40.7 s). Hint
+`auto`, fixed 4 s windows with 1 s overlap (`scripts/speech-windows.mjs`), joined as the page does.
+
+Similarity on 1.5 s pieces (`voice_mix.py`-style mixes): your voice against your first 3 pieces
+scored 0.46–0.74 (median 0.58, Majed) and 0.63–0.74 (Daniel). Other voices scored at most 0.29.
+
+**Development**, piece level (`voice_mix.py check`: seconds of your speech silenced / of others kept):
+
+| Version | pauses −10 dB | pauses −4 dB | others first | chatter −15 dB |
+| --- | --- | --- | --- | --- |
+| loudest group = you, no hysteresis | 1% / 0% | **67% / 37%** | 0% / 42% | 10% / 56% |
+| + dip depth, 3 dB takeover margin (kept) | 1% / 0% | 1% / 4% | 4% / 33% | 10% / 56% |
+| same, keep threshold 0.20 | 1% / 11% | 1% / 14% | 4% / 33% | 8% / 56% |
+| same, keep threshold 0.24 | 1% / 6% | 1% / 4% | 4% / 33% | 8% / 56% |
+
+At −4 dB the far voice's level (90th percentile) equals yours, because echo adds energy. With
+loudness alone, ownership flipped to the other voice after 20 s and two thirds of your speech was
+silenced. Dip depth (yours: median 14 dB, the far voice: 9.8 dB) and the takeover margin fixed it.
+The threshold is 0.25, a little looser than the best synthetic value, because real voices vary more.
+("Others kept" under chatter counts only the chatter in your pauses, which joins your speech pieces.)
+
+**Full recognition** (LLM 1B, mps float16; `voice_mix.py run`; WER of your words, extra = words that aren't yours):
+
+| Scenario | filter off | first version | + edge-sliver skip (kept) |
+| --- | --- | --- | --- |
+| others in pauses, −10 dB | 167.4%, 73 extra | 47.8%, 18 extra | **2.2%, 0 extra** |
+| others in pauses, −4 dB | 169.6%, 74 extra | 32.6%, 14 extra | **13.0%, 5 extra** |
+| others talk first | 319.4%, 93 extra | 119.4%, 33 extra | 119.4%, 32 extra |
+| chatter −15 dB | **10.9%, 1 extra** | 15.2%, 0 extra | 15.2%, 0 extra |
+
+(The first-version column is after dip depth and the takeover margin. An earlier run without them
+dropped most of your speech at −4 dB: 84.8% WER.) The middle column's leftovers came from windows
+left with a sliver of your speech (0.3–0.7 s) at an edge after the other voice was silenced. From
+that sliver the model invented whole sentences, or wrote "⁇" until its length limit (one window
+took 14.5 s). Skipping such windows fixed it. Windows that are all someone else's take 0.05 s
+instead of about 2 s.
+
+**Remaining limits.**
+- **Learning.** Until some voice has 4 s of speech, everything is captioned. The first three
+  sentences in "others first" came through.
+- **Talking at the same time.** Chatter under your voice lowers your similarity (0.09–0.2 on those
+  pieces, the same range as other voices), so 8–10% of your speech was silenced: WER 10.9% → 15.2%.
+- **Synthetic voices** are more consistent than real ones. **Not yet tested with real people in a
+  room.**
+
 ## Files changed
 
 | File | Change |
@@ -585,8 +654,21 @@ and to leave words when unsure.
 | `client/speech-filter.js` | new (1 Dec): volume gate against background talkers, loop cut |
 | `client/transcription.js`, `scripts/merge-windows.mjs` | 1 Dec: use the volume gate and loop cut; captions panel counts left-out segments |
 | `tests/speech-filter.test.mjs` | new: speech level, volume gate, loop cut |
+| `speech/speaker.py`, `speech/test_speaker.py` | new (2 Dec): voice filter (ECAPA-TDNN voice groups, loudest and clearest = you) and its tests |
+| `speech/service.py`, `speech/recognition.py` | 2 Dec: voice filter before recognition (`--no-voice-filter`), `X-Speech-Session`, `otherVoiceSeconds` in answers and the log; `recognize(prepare=)`; recognition errors no longer reported as "Invalid WAV" |
+| `client/local-speech.js`, `client/transcription.js` | 2 Dec: `recognize()` with the transcription id as session (only to services with the filter); captions panel counts seconds of other voices left out |
+| `speech/voice_mix.py`, `scripts/speech-windows.mjs` | new (2 Dec): synthetic room meetings and their scoring; per-run session |
+| `speech/requirements.txt` | 2 Dec: `speechbrain==1.1.2` |
 
 ## Reproducing
+
+Voice filter (from `speech/`; the full run needs a service started with the filter, then another with `--no-voice-filter`):
+
+```sh
+../.venv-omniasr/bin/python voice_mix.py build
+../.venv-omniasr/bin/python voice_mix.py check [--keep 0.25 --takeover-db 3]   # filter only, no speech model, ~1 min
+../.venv-omniasr/bin/python voice_mix.py run --label filter-on --url http://127.0.0.1:8765
+```
 
 ```sh
 cd speech

@@ -38,12 +38,14 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
   const merger = createMerger();
   // Speech much quieter than this person's own voice is other people in the room: not recognized (speech-filter.js).
   const gate = createLevelGate();
-  let skipped = 0;
+  let skipped = 0, otherVoices = 0;
   const render = () => {
     const active = current.phase === 'recording', pending = current.phase === 'consent', finishing = current.phase === 'finishing', owner = state.room?.role === 'owner';
     $('transcriptionStatus').textContent = finishing ? 'Finishing: each computer is transcribing its remaining speech…' : active ? 'Transcription active' : pending ? 'Waiting for everyone to agree…' : 'Transcription stopped';
     $('transcriptionService').textContent = health.status === 'ready' ? `Speech recognized on this computer: ${health.model} (${health.device}).${health.languageHints === false ? ' This model detects the language itself, so the language choice does not change it.' : ''}`
       : health.status === 'unknown' || !speech ? 'Speech is recognized on each participant’s own computer.' : speechProblem(health, speech.url, location.origin);
+    if (health.status === 'ready') $('transcriptionService').textContent += { on: ' Only your voice is captioned: other people talking near your microphone are left out.',
+      unavailable: ' The voice filter did not load (see the speech service window), so people talking near your microphone may be captioned too.' }[health.voiceFilter] || '';
     $('transcriptionConsentNote').textContent = health.status === 'unknown' || health.status === 'ready' || !speech ? '' : speechProblem(health, speech.url, location.origin);
     // The meeting server sends the text to Google to correct it: say so wherever people decide or watch.
     const corrected = current.correction ? correctionNotice(current.correction.model) : '';
@@ -68,7 +70,8 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
   const progress = () => {
     const jobs = [...queue, ...(working ? [working.job] : [])], seconds = Math.round(jobs.reduce((sum, job) => sum + job.duration, 0) / 1000);
     $('transcriptionQueue').textContent = [jobs.length ? `This computer is transcribing ${jobs.length} speech segment(s), about ${seconds} s of audio. Captions may be delayed.` : '',
-      skipped ? `Left out ${skipped} segment(s) much quieter than your voice (people talking in the background).` : ''].filter(Boolean).join(' ');
+      skipped ? `Left out ${skipped} segment(s) much quieter than your voice (people talking in the background).` : '',
+      otherVoices >= 1 ? `Left out ${Math.round(otherVoices)} s of other people’s voices.` : ''].filter(Boolean).join(' ');
   };
   function enqueue(job) {
     if (queue.length >= MAX_QUEUE) { warning('This computer cannot keep up with live transcription, so some speech was skipped.'); return; }
@@ -81,7 +84,9 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
       const job = queue.shift(), controller = new AbortController();
       working = { job, controller }; progress();
       try {
-        const recognized = await speech.transcribe(job.samples, job.language, controller.signal);
+        // Only a service with the voice filter accepts the session header (an older one would refuse the request).
+        const { text: recognized, otherVoiceSeconds } = await speech.recognize(job.samples, job.language, { signal: controller.signal, session: health.voiceFilter ? job.id : undefined });
+        otherVoices += otherVoiceSeconds;
         if (controller.signal.aborted || job.id !== current.id) { merger.reset(); continue; }
         // Overlapping windows repeat about a second of speech; show each word once.
         // A stuck recognizer repeats a phrase far faster than anyone talks: keep it once.
@@ -157,7 +162,7 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
     draw();
   }
   function update(next) {
-    if (next.id && next.id !== current.id) { segments.clear(); $('transcript').replaceChildren(); $('transcriptionWarning').textContent = ''; skipped = 0; progress(); }
+    if (next.id && next.id !== current.id) { segments.clear(); $('transcript').replaceChildren(); $('transcriptionWarning').textContent = ''; skipped = otherVoices = 0; progress(); }
     const asked = next.phase === 'consent' && current.phase !== 'consent' && !next.approvedPeerIds?.includes(state.peerId);
     current = next; for (const entry of next.segments || []) segment(entry);
     render();

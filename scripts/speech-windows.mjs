@@ -5,6 +5,7 @@
 //     [--url http://127.0.0.1:8765]
 // --snr is the speech-to-noise ratio in dB, measured over the whole file (pauses included); the noise is seeded,
 // so the same command gives the same audio.
+import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 
@@ -55,15 +56,15 @@ function addNoise(samples, snrDb) {
 let samples = readPcm(await readFile(input));
 if (opts.snr !== undefined) samples = addNoise(samples, Number(opts.snr));
 const size = Math.round(Number(opts.seconds) * RATE), overlap = Math.round(Number(opts.overlap) * RATE), hop = size - overlap;
-const windows = [];
+const windows = [], session = randomUUID(); // one session per run: the service learns the speaker's voice afresh
 for (let start = 0, seq = 0; start + overlap < samples.length; start += hop, seq++) {
   const piece = samples.subarray(start, start + size);
   const response = await fetch(`${opts.url}/transcribe`, {
-    method: 'POST', headers: { 'Content-Type': 'audio/wav', 'X-Speech-Language': opts.language }, body: wav(piece)
+    method: 'POST', headers: { 'Content-Type': 'audio/wav', 'X-Speech-Language': opts.language, 'X-Speech-Session': session }, body: wav(piece)
   });
   const result = await response.json();
   if (!response.ok) throw Error(result.error || `Speech service answered ${response.status}`);
-  console.log(`window ${seq + 1}: ${result.processingSeconds}s  ${result.text}`);
+  console.log(`window ${seq + 1}: ${result.processingSeconds}s${result.otherVoiceSeconds ? `, other voices left out ${result.otherVoiceSeconds}s` : ''}  ${result.text}`);
   windows.push({ seq, text: result.text, overlapSamples: seq ? overlap : 0, samples: piece.length, continues: start + size < samples.length });
 }
 await writeFile(output, JSON.stringify(windows, null, 1));

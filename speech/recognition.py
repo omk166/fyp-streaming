@@ -20,13 +20,17 @@ def language_hint(requested):
     return LANGUAGES[requested]
 
 
-def recognize(pipeline, samples, requested='auto', has_speech=lambda samples: True):
-    """Text for one mono 16 kHz float32 clip, or '' when the clip holds no speech."""
+def recognize(pipeline, samples, requested='auto', prepare=lambda samples: samples):
+    """Text for one mono 16 kHz float32 clip, or '' when the clip holds no speech.
+
+    prepare returns the audio to recognize (service.py silences other people's voices there), or None when no
+    speech is left."""
     hint = language_hint(requested)
     if len(samples) > MAX_SECONDS * SAMPLE_RATE:
         raise ValueError(f'Audio longer than {MAX_SECONDS} seconds')
     # Skip clips with no speech: they cost a full inference, and an LLM decoder given only noise can invent a sentence.
-    if not has_speech(samples):
+    samples = prepare(samples)
+    if samples is None:
         return ''
     [text] = pipeline.transcribe([{'waveform': samples, 'sample_rate': SAMPLE_RATE}], lang=[hint], batch_size=1)
     return ' '.join(text.split())

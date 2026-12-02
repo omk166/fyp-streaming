@@ -121,12 +121,50 @@ On the test recording, plain 4-second cuts produced 1.5–4.5% word errors at th
 window in under 3 s to keep up: on an M4 MacBook Air LLM 1B takes about 3.6 s and LLM 300M about 3.4 s.
 `speech/MODEL-EXPERIMENTS.md` has the measurements.
 
+## Voice filter
+
+Your microphone also hears the people around you. The service learns your voice during the meeting and leaves
+other voices out before recognition (`speech/speaker.py`, on by default):
+
+1. Each window's speech (Silero VAD) is cut into pieces of about 1.5 s. Each piece gets a voice
+   fingerprint, a 192-number speaker embedding from ECAPA-TDNN (SpeechBrain `spkrec-ecapa-voxceleb`,
+   an 80 MB download on first start, about 15 ms per piece on the CPU).
+2. Pieces with the same voice are grouped. Your voice is the one that reaches your microphone
+   loudest and clearest: a distant voice is quieter, and room echo fills the gaps between its
+   syllables. The first group with 4 s of speech counts as you. Another group takes over only if it
+   is clearly (3 dB) louder or clearer. Until then everything is captioned.
+3. After that, a piece unlike your voice (cosine similarity below 0.25) is silenced, along with the
+   window's other non-speech audio. A piece clearly louder than your voice usually is still counts
+   as you. A window with none of your speech left is not recognized at all. Neither is one left with
+   only a sliver of your speech at its edge: alone, the model invents a sentence from it, and the
+   overlapping window has the same speech.
+
+The transcript pane says how many seconds of other voices were left out. The fingerprints exist
+only in the service's memory. They are never stored or sent, and each new transcription starts
+learning again. Turn the filter off with `npm run speech -- --no-voice-filter` (or
+`SPEECH_VOICE_FILTER=0`). If SpeechBrain is missing, the service still runs without the filter and
+the page says so. Run `npm run speech:install` again to add it.
+
+On synthetic test meetings (`speech/voice_mix.py`: you speak Arabic, others speak English across
+the room) words that weren't yours went from 73 to 0 when others talked in your pauses 10 dB
+quieter, and from 74 to 5 at 4 dB quieter. `speech/MODEL-EXPERIMENTS.md` has the measurements.
+
+Limits:
+- Until some voice has 4 s of speech, everything is captioned, so speak first.
+- Someone talking *at the same time* as you is not separated. Their voice under yours makes some
+  of your pieces look unlike you: with constant chatter 15 dB below you, WER went from 10.9% to 15.2%.
+- Measured on synthetic voices only, not yet on real people in a room.
+- Gemini's correction still drops what is left of background talk. A headset microphone helps
+  more than any software.
+
 ## What the service does with audio
 
 - It accepts mono 16 kHz 16-bit PCM WAV up to 40 s (the model's limit). The page sends
   at most 4 s per window.
 - Silero VAD checks every segment first. A segment with no speech never reaches the
   model, because an LLM decoder given only noise can invent a sentence.
+- The voice filter (`speaker.py`, on by default) then silences speech by anyone other than the
+  person at this computer, so people talking nearby are not captioned as you (see **Voice filter**).
 - It recognizes one segment at a time, in memory, and stores nothing. The log records
   durations and processing time only, never audio or text.
 - It answers only on loopback, checks the `Host` header (against DNS rebinding) and the
@@ -160,7 +198,7 @@ window in under 3 s to keep up: on an M4 MacBook Air LLM 1B takes about 3.6 s an
 ```sh
 npm run test:transcription      # server consent/relay rules, local client, segmentation
 npm run test:transcription-ui   # two browsers against a fake local service (no model needed)
-npm run test:speech             # recognition policy, origin/host checks (needs .venv-omniasr)
+npm run test:speech             # recognition policy, voice filter, origin/host checks (needs .venv-omniasr)
 SPEECH_TEST_WAV=path/to/spoken.wav npm run test:transcription-real   # real model, needs npm run speech
 ```
 

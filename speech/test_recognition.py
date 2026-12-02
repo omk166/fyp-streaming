@@ -37,8 +37,13 @@ class RecognitionTests(unittest.TestCase):
 
     def test_no_speech_never_reaches_the_model(self):
         pipeline = Pipeline()
-        self.assertEqual(recognize(pipeline, np.zeros(16000, dtype=np.float32), 'auto', has_speech=lambda _: False), '')
+        self.assertEqual(recognize(pipeline, np.zeros(16000, dtype=np.float32), 'auto', prepare=lambda _: None), '')
         self.assertEqual(pipeline.calls, [])
+
+    def test_the_prepared_audio_is_what_gets_recognized(self):
+        pipeline, quieted = Pipeline(), np.ones(16000, dtype=np.float32)
+        recognize(pipeline, np.zeros(16000, dtype=np.float32), 'auto', prepare=lambda _: quieted)
+        self.assertIs(pipeline.calls[0]['inputs'][0]['waveform'], quieted)
 
     def test_over_long_audio_is_refused_before_inference(self):
         pipeline = Pipeline()
