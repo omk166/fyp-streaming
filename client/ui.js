@@ -109,6 +109,24 @@ export function setupUI({ $ }) {
     $('recPill').hidden = !active; $('moreToggle').classList.toggle('active', active);
   }).observe($('recordingIndicator'), { attributes: true, attributeFilter: ['data-active'] });
 
+  // Mirroring belongs to the local display, independent of camera capture and layout.
+  const mirrorButtons = document.querySelectorAll('[data-mirror-camera]');
+  const mirrorKey = 'mirror-camera';
+  let mirrored = false;
+  try { mirrored = localStorage.getItem(mirrorKey) === 'true'; } catch {}
+  function updateCameraMirror() {
+    body.toggleAttribute('data-camera-mirrored', mirrored);
+    for (const button of mirrorButtons) button.setAttribute('aria-pressed', String(mirrored));
+  }
+  updateCameraMirror();
+  for (const button of mirrorButtons) {
+    button.onclick = () => {
+      mirrored = !mirrored;
+      updateCameraMirror();
+      try { localStorage.setItem(mirrorKey, String(mirrored)); } catch {}
+    };
+  }
+
   // ---- Lobby: optional camera check, and whether to join muted / with camera off.
   let preview = null, previewGeneration = 0;
   function stopPreview() {

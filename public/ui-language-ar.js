@@ -196,6 +196,7 @@ export const arabic = {
   'Hand raised': 'اليد مرفوعة',
   'Mute microphone': 'كتم الميكروفون',
   'Unmute microphone': 'إلغاء كتم الميكروفون',
+  'Mirror my camera': 'اعكس صورة كاميرتي',
   'Pause camera': 'إيقاف الكاميرا',
   'Resume camera': 'تشغيل الكاميرا',
   'Share screen': 'مشاركة الشاشة',

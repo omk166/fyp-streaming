@@ -24,6 +24,9 @@ try {
   const testRoom = await createTestRoom(browser, base, room);
   target = `/meeting?synthetic=1&${testRoom.query}${testRoom.fragment}`;
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await context.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => document.createElement('canvas').captureStream();
+  });
   const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
   await page.goto(base + target);
   await page.waitForURL('**/auth?**');
@@ -46,8 +49,23 @@ try {
   assert.equal(await page.locator('#username').inputValue(), 'Account Alice');
   assert.equal(await page.locator('#preferredLanguage').inputValue(), 'eng_Latn');
   assert.equal(await page.locator('#username').getAttribute('readonly'), '');
+  await page.locator('#previewToggle').click();
+  const preview = page.locator('#preview');
+  await preview.waitFor({ state: 'visible' });
+  const transform = video => video.evaluate(el => getComputedStyle(el).transform);
+  const mirrored = 'matrix(-1, 0, 0, 1, 0, 0)';
+  const lobbyMirror = page.locator('#lobby [data-mirror-camera]');
+  assert.equal(await transform(preview), 'none');
+  await lobbyMirror.click();
+  assert.equal(await transform(preview), mirrored);
   await page.locator('#join').click();
   await page.waitForFunction(() => window.lab?.joined);
+  const selfView = page.locator('#track-local');
+  const callMirror = page.locator('#controls [data-mirror-camera]');
+  assert.equal(await callMirror.getAttribute('aria-pressed'), 'true');
+  assert.equal(await transform(page.locator('#stage #track-local')), mirrored);
+  await callMirror.click();
+  assert.equal(await transform(selfView), 'none');
   const guestContext = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
   const guest = await guestContext.newPage(); guest.on('pageerror', error => errors.push(error.message));
   await guest.goto(base + target);
@@ -79,6 +97,16 @@ try {
   assert.equal(await guest.locator('#transcriptionLanguage').inputValue(), 'eng_Latn');
   await guest.locator('#join').click();
   for (const endpoint of [page, guest]) await endpoint.waitForFunction(() => window.lab?.joined && window.lab.consumers.size === 2);
+  await page.locator('#media #track-local').waitFor({ state: 'visible' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await transform(selfView), 'none');
+  assert.equal(await callMirror.getAttribute('aria-pressed'), 'false');
+  await callMirror.click();
+  assert.equal(await transform(selfView), mirrored);
+  assert.equal(await transform(page.locator('#stage .tile[data-source=camera] video')), 'none');
+  assert.equal(await transform(guest.locator('#stage .tile[data-source=camera] video')), 'none');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  assert.equal(await transform(selfView), mirrored);
   await page.waitForFunction(() => document.querySelector('#participants').textContent.includes('Guest Bob (Guest)'));
   await guest.waitForFunction(() => document.querySelector('#participants').textContent.includes('Account Alice'));
   await page.locator('#message').fill('Signed-in and guest participants can talk'); await page.locator('#send').click();
@@ -108,6 +136,7 @@ try {
   assert.equal(await page.locator('#username').inputValue(), 'Account Alice');
   await page.reload();
   await page.waitForFunction(() => !document.querySelector('#join').disabled);
+  assert.equal(await lobbyMirror.getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('#username').inputValue(), 'Account Alice');
   // Logout from a second tab must also end a connected meeting in the first.
   await page.locator('#join').click(); await page.waitForFunction(() => window.lab.joined);
@@ -130,5 +159,5 @@ try {
   await guest.waitForURL(base + '/');
   await guest.waitForFunction(() => !document.body.inert);
   assert.equal(await guest.locator('html').getAttribute('lang'), 'en');
-  console.log('PASS: separate entry page, signup, email login errors/recovery, guest, preserved room link, session persistence, account/guest media and chat, server identity enforcement, rejected anonymous/cross-origin sockets, logout and cross-tab logout cleanup, mobile layout. Google protocol is tested separately with a mocked provider.');
+  console.log('PASS: separate entry page, signup, email login errors/recovery, guest, preserved room link, session persistence, account/guest media and chat, server identity enforcement, rejected anonymous/cross-origin sockets, logout and cross-tab logout cleanup, camera mirroring across layouts, mobile layout. Google protocol is tested separately with a mocked provider.');
 } finally { await browser.close(); }

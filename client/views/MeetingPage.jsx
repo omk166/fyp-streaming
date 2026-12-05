@@ -33,6 +33,9 @@ function MeetingIcons() {
       <symbol id="i-cam-off" viewBox="0 0 24 24">
         <path d="M10.7 6H14a2 2 0 0 1 2 2v3.3l1 1L22 8v8M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2M2 2l20 20" />
       </symbol>
+      <symbol id="i-mirror" viewBox="0 0 24 24">
+        <path d="M12 3v18M8 6l-5 12h5V6Zm8 0 5 12h-5V6Z" />
+      </symbol>
       <symbol id="i-share" viewBox="0 0 24 24">
         <rect x="2" y="3" width="20" height="14" rx="2" />
         <path d="m9 10 3-3 3 3M12 13V7M8 21h8M12 17v4" />
@@ -223,6 +226,7 @@ function MeetingLobby() {
             </svg>
             <span className="sr-only">Join with camera off</span>
           </button>
+          <MirrorCameraButton className="round" />
         </div>
       </div>
       <div className="join-card">
@@ -473,6 +477,17 @@ function MeetingCall() {
   );
 }
 
+function MirrorCameraButton({ className }) {
+  return (
+    <button className={className} type="button" data-mirror-camera="" aria-pressed="false" title="Mirror my camera">
+      <svg className="ic" aria-hidden="true">
+        <use href="#i-mirror" />
+      </svg>
+      <span className="sr-only">Mirror my camera</span>
+    </button>
+  );
+}
+
 function MeetingControls() {
   return (
     <footer id="controls" aria-label="Meeting controls">
@@ -495,6 +510,7 @@ function MeetingControls() {
           </svg>
           <span className="label sr-only">Pause camera</span>
         </button>
+        <MirrorCameraButton className="ctrl" />
         <button id="screen" className="ctrl hide-sm" disabled>
           <svg className="ic">
             <use href="#i-share" />
