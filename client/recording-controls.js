@@ -1,3 +1,4 @@
+import { t } from '../public/ui-language.js';
 import { MeetingRecorder } from './recording.js';
 
 export function setupRecording({ $, state, rpc, tiles, audioTracks, notice }) {
@@ -6,10 +7,10 @@ export function setupRecording({ $, state, rpc, tiles, audioTracks, notice }) {
     saved(blob, id, peerIds) {
       const link = document.createElement('a'), item = document.createElement('li');
       link.href = URL.createObjectURL(blob); link.download = `meeting-${new Date().toISOString().replace(/[:.]/g, '-')}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`;
-      link.textContent = `Download recording (${(blob.size / 1048576).toFixed(1)} MB)`; item.append(link); $('recordings').append(item);
+      link.textContent = t('Download recording ({size} MB)', { size: (blob.size / 1048576).toFixed(1) }); item.append(link); $('recordings').append(item);
       // Keep a visible fallback link if automatic download is blocked by the browser.
       link.click(); state.lastRecording = { id, peerIds, size: blob.size, type: blob.type, url: link.href };
-      $('recordingHint').textContent = 'Recording ready. Download it before closing this page. Files are saved on this computer, not on the server.';
+      $('recordingHint').textContent = t('Recording ready. Download it before closing this page. Files are saved on this computer, not on the server.');
     },
     failed(error, id) {
       notice(error.message);
@@ -20,11 +21,11 @@ export function setupRecording({ $, state, rpc, tiles, audioTracks, notice }) {
     const active = recording.phase === 'recording', pending = recording.phase === 'consent';
     const owner = state.room?.role === 'owner', approved = recording.approvedPeerIds.includes(state.peerId);
     $('recordRequest').hidden = !owner || active || pending; $('recordRequest').disabled = !state.joined || requesting || !MeetingRecorder.supported();
-    $('recordStop').hidden = !owner || (!active && !pending); $('recordStop').textContent = pending ? 'Cancel recording request' : 'Stop recording';
+    $('recordStop').hidden = !owner || (!active && !pending); $('recordStop').textContent = t(pending ? 'Cancel recording request' : 'Stop recording');
     $('recordConsent').hidden = !state.joined || !pending || approved;
-    $('recordConsentText').textContent = `${recording.hostName || 'The host'} wants to record the meeting’s cameras, screens and audio. Allow this recording?`;
+    $('recordConsentText').textContent = t('{name} wants to record the meeting’s cameras, screens and audio. Allow this recording?', { name: recording.hostName || t('The host') });
     $('recordWithdraw').hidden = !state.joined || !active || owner;
-    $('recordingIndicator').textContent = active ? `● Recording · ${recording.hostName}` : pending ? approved ? 'Waiting for everyone’s recording consent…' : 'Recording permission requested' : 'Not recording';
+    $('recordingIndicator').textContent = active ? t('● Recording · {name}', { name: recording.hostName }) : t(pending ? (approved ? 'Waiting for everyone’s recording consent…' : 'Recording permission requested') : 'Not recording');
     $('recordingIndicator').dataset.active = String(active);
   }
   async function update(next) {

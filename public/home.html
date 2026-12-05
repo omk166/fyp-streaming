@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Home · FYP Streaming Lab</title><link rel="stylesheet" href="/home.css"><script src="/home.js" defer></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Home · FYP Streaming Lab</title><link rel="stylesheet" href="/home.css"><script type="module" src="/home.js"></script></head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <aside class="sidebar">
@@ -25,7 +25,7 @@
     <div class="table-scroll"><table><thead><tr><th scope="col">Meeting</th><th scope="col">Last activity</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead><tbody id="historyRows"></tbody></table></div>
     <div class="empty-state" id="emptyHistory" role="status"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/></svg></span><h3>Your story starts with a conversation.</h3><p>Meetings you create or join will appear here.</p></div>
     <p class="history-footnote" id="historyNote">Your latest 100 meetings. History is private to your account.</p>
-  </section><footer class="page-footer"><span>FYP Streaming Lab</span><span>Good conversations, fewer distances.</span></footer>
+  </section><footer class="page-footer"><span>FYP Streaming Lab</span><a href="/auth?language=home">Change language</a></footer>
 </main>
 <dialog id="createDialog" aria-labelledby="createTitle"><form id="createForm"><div class="dialog-heading"><span class="eyebrow">New meeting</span><button id="closeCreate" type="button" class="icon-button" aria-label="Close new meeting">×</button></div><h2 id="createTitle">Give your meeting a name.</h2><p>You can copy an invitation once your room is ready.</p><label for="newMeetingName">Meeting name</label><input id="newMeetingName" required maxlength="48" placeholder="e.g. Project catch-up" autocomplete="off"><p id="createFeedback" role="alert" hidden></p><div class="dialog-actions"><button id="cancelCreate" type="button" class="small-button">Cancel</button><button id="createMeeting" class="primary" type="submit">Create meeting</button></div></form></dialog>
 </body></html>

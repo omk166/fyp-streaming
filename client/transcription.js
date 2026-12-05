@@ -1,3 +1,4 @@
+import { t } from '../public/ui-language.js';
 import { createLocalSpeech, speechProblem } from './local-speech.js';
 import { createMerger } from './transcript-merge.js';
 import { createLevelGate, collapseLoops } from './speech-filter.js';
@@ -24,7 +25,7 @@ export function exportTranscript(segments, format) {
   return paragraphs(segments).map(p => `[${timestamp(p.start)}] ${p.username}: ${p.text}`).join('\n');
 }
 
-export const correctionNotice = model => `Before captions are shown, the meeting server sends the recognized text to Google Gemini (${model}) to fix misheard words and leave out background sound, with the last few captions as context and speakers as “Speaker 1”, “Speaker 2”, not names. On Gemini’s free tier, Google may use this text to improve its products.`;
+export const correctionNotice = model => t('Before captions are shown, the meeting server sends the recognized text to Google Gemini ({model}) to fix misheard words and leave out background sound, with the last few captions as context and speakers as “Speaker 1”, “Speaker 2”, not names. On Gemini’s free tier, Google may use this text to improve its products.', { model });
 
 // Speech waiting for this computer's recognizer: 120 windows is about six minutes of continuous speech
 // (each 4 s window brings 3 s of new speech).
@@ -41,9 +42,10 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
   let skipped = 0, otherVoices = 0;
   const render = () => {
     const active = current.phase === 'recording', pending = current.phase === 'consent', finishing = current.phase === 'finishing', owner = state.room?.role === 'owner';
-    $('transcriptionStatus').textContent = finishing ? 'Finishing: each computer is transcribing its remaining speech…' : active ? 'Transcription active' : pending ? 'Waiting for everyone to agree…' : 'Transcription stopped';
+    $('transcriptionStatus').dataset.active = String(active);
+    $('transcriptionStatus').textContent = t(finishing ? 'Finishing: each computer is transcribing its remaining speech…' : active ? 'Transcription active' : pending ? 'Waiting for everyone to agree…' : 'Transcription stopped');
     $('transcriptionService').textContent = health.status === 'ready' ? `Speech recognized on this computer: ${health.model} (${health.device}).${health.languageHints === false ? ' This model detects the language itself, so the language choice does not change it.' : ''}`
-      : health.status === 'unknown' || !speech ? 'Speech is recognized on each participant’s own computer.' : speechProblem(health, speech.url, location.origin);
+      : health.status === 'unknown' || !speech ? t('Speech is recognized on each participant’s own computer.') : speechProblem(health, speech.url, location.origin);
     if (health.status === 'ready') $('transcriptionService').textContent += { on: ' Only your voice is captioned: other people talking near your microphone are left out.',
       unavailable: ' The voice filter did not load (see the speech service window), so people talking near your microphone may be captioned too.' }[health.voiceFilter] || '';
     $('transcriptionConsentNote').textContent = health.status === 'unknown' || health.status === 'ready' || !speech ? '' : speechProblem(health, speech.url, location.origin);
@@ -190,7 +192,7 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
     const link = document.createElement('a'); link.href = url; link.download = `meeting-transcript.${format}`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   render();
-  function warning(message) { $('transcriptionWarning').textContent = message; notice(message); }
+  function warning(message) { $('transcriptionWarning').textContent = t(message); notice(t(message)); }
   return { update, segment, warning,
     // The meeting server tells each page where its local speech service is expected (LOCAL_SPEECH_URL).
     configure(url) { speech = url ? createSpeech(url) : null; health = { status: 'unknown' }; render(); },

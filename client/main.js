@@ -1,3 +1,4 @@
+import { applyUiLanguage, t } from '../public/ui-language.js';
 import { setupWhiteboard } from './whiteboard.js';
 import { Device } from 'mediasoup-client';
 import { setupRooms } from './rooms.js';
@@ -19,6 +20,7 @@ let serial = 0;
 const pending = new Map(), seen = new Set();
 const entryUrl = () => `/auth?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`;
 let identity = null, signingOut = false;
+applyUiLanguage();
 const ui = setupUI({ $ });
 const roomControls = setupRooms({ $, identity: () => identity, joined: () => state.joined, confirm: ui.confirmDialog,
   onChange: value => { state.room = value; ui.roomChanged(value); }, onError: fail, onEnded: () => returnHome('ended') });
@@ -47,8 +49,8 @@ async function loadIdentity() {
     if (!response.ok) throw Error('Could not check your session. Please refresh to try again.');
     identity = await response.json();
     $('username').value = identity.name;
-    $('identity').textContent = `${identity.kind === 'guest' ? 'Guest' : 'Signed in'} · ${identity.name}`;
-    $('logout').textContent = identity.kind === 'guest' ? 'Exit guest session' : 'Sign out';
+    $('identity').textContent = `${t(identity.kind === 'guest' ? 'Guest' : 'Signed in')} · ${identity.name}`;
+    $('logout').textContent = t(identity.kind === 'guest' ? 'Exit guest session' : 'Sign out');
     $('logout').disabled = false; ui.identityChanged(identity);
     await roomControls.init();
   } catch (error) { fail(error); }
@@ -77,15 +79,15 @@ function refreshParticipantUI() {
     const peer = participants.get(tile.dataset.peerId);
     const speaking = peer && peer.peerId === state.activeSpeaker;
     tile.classList.toggle('active-speaker', Boolean(speaking && tile.dataset.source === 'camera'));
-    tile.querySelector('.participant-status').textContent = peer ? `${peer.micMuted ? '\u{1F507} Mic muted' : ''}${peer.handRaised ? ' \u{270B} Hand raised' : ''}${speaking ? ' · Speaking' : ''}` : '';
+    tile.querySelector('.participant-status').textContent = peer ? `${peer.micMuted ? `\u{1F507} ${t('Mic muted')}` : ''}${peer.handRaised ? ` \u{270B} ${t('Hand raised')}` : ''}${speaking ? ` · ${t('Speaking')}` : ''}` : '';
   }
   $('participants').replaceChildren();
   for (const peer of participants.values()) {
     const item = document.createElement('li'); item.dataset.peerId = peer.peerId; item.dataset.initials = initials(peer.username);
     // The pieces join into the same text as before ("Bob (Guest) (You)"), each in a span so it can be styled.
-    for (const [cls, text] of [['p-name', peer.username], ['p-tag', peer.kind === 'guest' ? ' (Guest)' : ''], ['p-tag p-owner', peer.role === 'owner' ? ' (Owner)' : ''],
-      ['p-tag', peer.peerId === state.peerId ? ' (You)' : ''], ['p-state', peer.micMuted ? ' \u{1F507} Mic muted' : ''], ['p-state', peer.handRaised ? ' \u{270B} Hand raised' : ''],
-      ['p-speaking', peer.peerId === state.activeSpeaker ? ' · Speaking' : '']]) {
+    for (const [cls, text] of [['p-name', peer.username], ['p-tag', peer.kind === 'guest' ? ` (${t('Guest')})` : ''], ['p-tag p-owner', peer.role === 'owner' ? ` (${t('Owner')})` : ''],
+      ['p-tag', peer.peerId === state.peerId ? ` (${t('You')})` : ''], ['p-state', peer.micMuted ? ` \u{1F507} ${t('Mic muted')}` : ''], ['p-state', peer.handRaised ? ` \u{270B} ${t('Hand raised')}` : ''],
+      ['p-speaking', peer.peerId === state.activeSpeaker ? ` · ${t('Speaking')}` : '']]) {
       if (!text) continue;
       const span = document.createElement('span'); span.className = cls; span.textContent = text; item.append(span);
     }
@@ -100,7 +102,7 @@ function refreshParticipantUI() {
 function addChat(data) {
   const item = document.createElement('div'), who = document.createElement('span'), sep = document.createElement('span'), text = document.createElement('span');
   item.className = `msg${data.peerId && data.peerId === state.peerId ? ' mine' : ''}${data.private ? ' private' : ''}`;
-  who.className = 'who'; who.textContent = data.username || 'Guest';
+  who.className = 'who'; who.textContent = data.username || t('Guest');
   who.dataset.time = new Date(data.at || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   sep.className = 'sep'; sep.textContent = ': ';
   text.className = 'text'; text.dir = 'auto'; text.textContent = data.text;
@@ -109,15 +111,15 @@ function addChat(data) {
 // Private chat: the recipient list mirrors the participant list; a recipient who leaves falls back to Everyone.
 function refreshChatRecipients() {
   const select = $('chatTo'), chosen = select.value;
-  select.replaceChildren(new Option('Everyone', ''));
-  for (const peer of participants.values()) if (peer.peerId !== state.peerId) select.append(new Option(`${peer.username} (private)`, peer.peerId));
+  select.replaceChildren(new Option(t('Everyone'), ''));
+  for (const peer of participants.values()) if (peer.peerId !== state.peerId) select.append(new Option(t('{name} (private)', { name: peer.username }), peer.peerId));
   select.value = [...select.options].some(o => o.value === chosen) ? chosen : '';
-  $('messageLabel').textContent = select.value ? `Private message to ${participants.get(select.value)?.username}` : 'Room message';
+  $('messageLabel').textContent = select.value ? t('Private message to {name}', { name: participants.get(select.value)?.username }) : t('Room message');
 }
 function showPrivateChat({ from, to, text }) {
   const mine = from.peerId === state.peerId;
-  addChat({ username: `[Private] ${mine ? `You → ${to.username}` : `${from.username} → you`}`, text, peerId: from.peerId, private: true });
-  if (!mine) $('chatNotice').textContent = `New private message from ${from.username}.`;
+  addChat({ username: t(mine ? '[Private] You → {name}' : '[Private] {name} → you', { name: mine ? to.username : from.username }), text, peerId: from.peerId, private: true });
+  if (!mine) $('chatNotice').textContent = t('New private message from {name}.', { name: from.username });
   event('privateChat', { incoming: !mine });
 }
 function showReaction(data) {
@@ -153,11 +155,11 @@ function updatePin() {
     : visible.get(spot).dataset.source === 'screen' ? 'share' : 'speaker';
   $('videoArea').dataset.layout = layout;
   $('stage').hidden = !spot;
-  $('stage').setAttribute('aria-label', spot === pinned ? 'Pinned video' : 'Main video');
+  $('stage').setAttribute('aria-label', t(spot === pinned ? 'Pinned video' : 'Main video'));
   for (const [id, tile] of visible) {
     const parent = id === spot ? $('stage') : $('media');
     if (tile.parentElement !== parent) parent.append(tile); // only move when needed so videos keep playing
-    tile.querySelector('button').textContent = id === pinned ? 'Unpin' : 'Pin';
+    tile.querySelector('button').textContent = t(id === pinned ? 'Unpin' : 'Pin');
     tile.querySelector('button').setAttribute('aria-pressed', String(id === pinned));
   }
   setLabel($('viewMode'), viewMode === 'gallery' ? 'Speaker view' : 'Gallery view');
@@ -193,7 +195,7 @@ function render(track, id, muted = false, info = {}) {
     const tile = document.createElement('section'); tile.className = 'tile';
     tile.dataset.source = info.source || 'camera'; tile.dataset.peerId = info.peerId || state.peerId; tile.dataset.name = info.username || state.username || '';
     const footer = document.createElement('footer'), label = document.createElement('span'), button = document.createElement('button');
-    label.textContent = `${info.username || state.username}${muted ? ' (You)' : ''}${info.source === 'screen' ? ' - Screen' : ''}`;
+    label.textContent = `${info.username || state.username}${muted ? ` (${t('You')})` : ''}${info.source === 'screen' ? ` - ${t('Screen')}` : ''}`;
     button.type = 'button'; button.onclick = () => { pinned = pinned === id ? null : id; updatePin(); };
     const badges = document.createElement('span'); badges.className = 'participant-status'; badges.setAttribute('aria-live', 'polite');
     label.append(badges);
@@ -241,12 +243,12 @@ async function shareScreen() {
         const ended = screenAudioProducer; screenAudioProducer = null;
         if (!ended) return;
         ended.close(); state.producers = state.producers.filter(p => p !== ended);
-        $('screenAudioStatus').textContent = 'Screen sound ended; video sharing continues.';
+        $('screenAudioStatus').textContent = t('Screen sound ended; video sharing continues.');
         if (state.joined) try { await rpc('closeProducer', { id: ended.id }); } catch (error) { fail(error); }
       };
     }
     $('screenSound').disabled = true;
-    $('screenAudioStatus').textContent = sound ? 'Screen sound is shared. Microphone mute controls your microphone only.' : soundRequested ? 'Video only: no sound was provided by the browser. For tab audio, choose a tab and enable Share tab audio.' : 'Screen sound is off for this share.';
+    $('screenAudioStatus').textContent = t(sound ? 'Screen sound is shared. Microphone mute controls your microphone only.' : soundRequested ? 'Video only: no sound was provided by the browser. For tab audio, choose a tab and enable Share tab audio.' : 'Screen sound is off for this share.');
     track.onended = () => stopScreen().catch(fail);
     render(track, 'screen-local', true, { source: 'screen' });
     setLabel($('screen'), 'Stop sharing'); $('screen').classList.add('active'); $('wbBar').hidden = false;
@@ -329,8 +331,8 @@ async function sample() {
 // (the browser's camera/microphone prompt) or on a download, so the lobby must say which one.
 const joinHintDefault = $('joinHint').textContent;
 function joinProgress(text = '') {
-  $('joinHint').textContent = text || joinHintDefault;
-  $('join').textContent = text ? 'Joining…' : 'Join room';
+  $('joinHint').textContent = text ? t(text) : joinHintDefault;
+  $('join').textContent = t(text ? 'Joining…' : 'Join room');
 }
 async function captureMedia() {
   try { return await navigator.mediaDevices.getUserMedia({ audio: audioProcessing.constraints(), video: { width: 640, height: 360, frameRate: 30 } }); }
@@ -341,7 +343,7 @@ async function captureMedia() {
 }
 async function join() {
   if (!identity) return;
-  if (!$('username').value.trim()) { $('username').focus(); $('status').textContent = 'Enter your name to join.'; return; }
+  if (!$('username').value.trim()) { $('username').focus(); $('status').textContent = t('Enter your name to join.'); return; }
   session++;
   $('join').disabled = true;
   joinProgress('Connecting to the meeting server…');
@@ -458,9 +460,9 @@ async function join() {
     ui.setPhase('call'); refreshParticipantUI();
     setLabel($('mic'), joinMuted ? 'Unmute microphone' : 'Mute microphone'); $('mic').classList.toggle('off', joinMuted);
     setLabel($('camera'), joinCameraOff ? 'Resume camera' : 'Pause camera'); $('camera').classList.toggle('off', joinCameraOff);
-    $('status').textContent = params.has('debug') ? `Joined ${$('room').value}. ${state.metadata.synthetic ? 'Synthetic' : 'Camera/microphone'} media. Telemetry active.` : `You joined ${$('room').value}.`;
+    $('status').textContent = params.has('debug') ? `Joined ${$('room').value}. ${state.metadata.synthetic ? 'Synthetic' : 'Camera/microphone'} media. Telemetry active.` : t('You joined {room}.', { room: $('room').value });
     timer = setInterval(sample, 1000); await sample();
-  } catch (error) { fail(error); leave(); $('joinHint').textContent = `Could not join: ${error.message}`; }
+  } catch (error) { fail(error); leave(); $('joinHint').textContent = t('Could not join: {error}', { error: t(error.message) }); }
 }
 let returningHome = false;
 async function returnHome(reason = 'left') {
@@ -602,7 +604,7 @@ function updateBar() {
   const paused = frozen.has(state.peerId);
   $('wbFreeze').setAttribute('aria-pressed', String(paused));
   $('wbFreeze').textContent = paused ? '▶' : '⏸';
-  $('wbFreeze').title = paused ? 'Resume: viewers see your live screen again' : 'Pause: viewers see a still of your screen; drawings stay live';
+  $('wbFreeze').title = t(paused ? 'Resume: viewers see your live screen again' : 'Pause: viewers see a still of your screen; drawings stay live');
   $('wbPop').setAttribute('aria-pressed', String(Boolean(pipWin)));
   $('wbDraw').setAttribute('aria-pressed', String(penWs ? penOn : drawOn));
   penSend({ cmd: 'paused', on: paused });

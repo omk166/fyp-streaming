@@ -1,3 +1,5 @@
+import { t } from '../public/ui-language.js';
+
 export function setupRooms({ $, identity, joined, onChange, onError, onEnded = () => {}, confirm: ask = async ({ text }) => confirm(text) }) {
   const params = new URLSearchParams(location.search), fragment = new URLSearchParams(location.hash.slice(1));
   let roomId = params.get('room') || '', invitation = fragment.get('invite') || '', current = null;
@@ -5,7 +7,7 @@ export function setupRooms({ $, identity, joined, onChange, onError, onEnded = (
     const response = await fetch(`/api/rooms${path}`, { method: data === undefined ? 'GET' : 'POST', cache: 'no-store',
       ...(data === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }) });
     const body = await response.json();
-    if (!response.ok) throw Error(body.error || 'Room request failed.');
+    if (!response.ok) throw Error(t(body.error || 'Room request failed.'));
     return body;
   }
   function url() {
@@ -13,12 +15,16 @@ export function setupRooms({ $, identity, joined, onChange, onError, onEnded = (
     target.searchParams.set('room', roomId); target.hash = invitation ? new URLSearchParams({ invite: invitation }).toString() : '';
     return target;
   }
+  function setNotice(text, announce = false) {
+    $('roomNotice').dataset.announce = String(announce);
+    $('roomNotice').textContent = text;
+  }
   function update(next) {
     current = next;
     $('room').value = next?.name || '';
-    $('roomNotice').textContent = next ? `${next.role === 'owner' ? 'Your room' : 'Invited room'} · ${next.locked ? 'Locked to new participants' : 'Invitation required'}` : 'Open an invitation link to join, or log in to create a room.';
+    setNotice(next ? `${t(next.role === 'owner' ? 'Your room' : 'Invited room')} · ${t(next.locked ? 'Locked to new participants' : 'Invitation required')}` : t('Open an invitation link to join, or log in to create a room.'));
     $('roomOwner').hidden = next?.role !== 'owner';
-    $('lockRoom').textContent = next?.locked ? 'Unlock room' : 'Lock room';
+    $('lockRoom').textContent = t(next?.locked ? 'Unlock room' : 'Lock room');
     $('join').disabled = !next || joined() || next.ended;
     $('roomCreate').hidden = identity()?.kind !== 'account';
     $('ownRooms').disabled = joined(); $('createRoom').disabled = joined();
@@ -51,11 +57,11 @@ export function setupRooms({ $, identity, joined, onChange, onError, onEnded = (
     try { await resolve(); } catch (error) { update(null); onError(error); }
   };
   $('copyInvite').onclick = async () => {
-    try { await navigator.clipboard.writeText($('inviteLink').value); $('roomNotice').textContent = 'Invitation copied. Anyone with this link can join while the room is unlocked.'; }
-    catch { $('inviteLink').focus(); $('inviteLink').select(); $('roomNotice').textContent = 'Copy the selected invitation link.'; }
+    try { await navigator.clipboard.writeText($('inviteLink').value); setNotice(t('Invitation copied. Anyone with this link can join while the room is unlocked.'), true); }
+    catch { $('inviteLink').focus(); $('inviteLink').select(); setNotice(t('Copy the selected invitation link.'), true); }
   };
   $('rotateInvite').onclick = async () => {
-    try { const result = await api(`/${roomId}/invitation`, {}); adopt(result); $('roomNotice').textContent = 'New invitation ready. Previous links no longer admit participants.'; }
+    try { const result = await api(`/${roomId}/invitation`, {}); adopt(result); setNotice(t('New invitation ready. Previous links no longer admit participants.'), true); }
     catch (error) { onError(error); }
   };
   $('lockRoom').onclick = async () => {

@@ -1,3 +1,5 @@
+import { t } from '../public/ui-language.js';
+
 // Presentation-only behaviour for the meeting page: lobby, panels, popovers, toasts and small indicators.
 // Media, signalling and permissions stay in main.js and the feature modules; this file only reads the DOM they update.
 
@@ -5,6 +7,7 @@
 // still find "Mute microphone", "Share screen" and so on.
 export function setLabel(el, text) {
   if (!el) return;
+  text = t(text);
   const label = el.querySelector('.label');
   if (label) label.textContent = text; else el.textContent = text;
   if (el.closest('#controls') || el.id === 'viewMode') el.dataset.tip = text;
@@ -47,7 +50,7 @@ export function setupUI({ $ }) {
   new MutationObserver(() => { if (observingStatus) toast($('status').textContent); }).observe($('status'), { childList: true, characterData: true, subtree: true });
   new MutationObserver(() => {
     const text = $('roomNotice').textContent;
-    if (body.dataset.phase === 'call' && /copied|invitation ready|Copy the selected/i.test(text)) toast(text);
+    if (body.dataset.phase === 'call' && $('roomNotice').dataset.announce === 'true') toast(text);
   }).observe($('roomNotice'), { childList: true, characterData: true, subtree: true });
 
   // ---- Popovers (reactions, more, account).
@@ -97,8 +100,8 @@ export function setupUI({ $ }) {
     $('captionOverlay').hidden = false; clearTimeout(captionTimer);
     captionTimer = setTimeout(() => { $('captionOverlay').hidden = true; }, 7000);
   }).observe($('transcript'), { childList: true });
-  new MutationObserver(() => { $('ccPill').hidden = !/active/i.test($('transcriptionStatus').textContent); })
-    .observe($('transcriptionStatus'), { childList: true, characterData: true, subtree: true });
+  new MutationObserver(() => { $('ccPill').hidden = $('transcriptionStatus').dataset.active !== 'true'; })
+    .observe($('transcriptionStatus'), { attributes: true, attributeFilter: ['data-active'] });
 
   // ---- Recording pill in the top bar.
   new MutationObserver(() => {
@@ -121,14 +124,14 @@ export function setupUI({ $ }) {
       preview?.getTracks().forEach(track => track.stop()); preview = captured;
       $('preview').srcObject = preview; $('preview').hidden = false; $('previewEmpty').hidden = true;
       $('lobbyCam').setAttribute('aria-pressed', 'false');
-    } catch (error) { toast(`Camera unavailable: ${error.message}`); }
+    } catch (error) { toast(t('Camera unavailable: {error}', { error: error.message })); }
   };
   for (const [id, on, off] of [['lobbyMic', 'Microphone will be on', 'You’ll join muted'], ['lobbyCam', 'Camera will be on', 'You’ll join with camera off']]) {
     $(id).onclick = () => {
       const pressed = $(id).getAttribute('aria-pressed') !== 'true';
-      $(id).setAttribute('aria-pressed', String(pressed)); $(id).title = pressed ? off : on;
+      $(id).setAttribute('aria-pressed', String(pressed)); $(id).title = t(pressed ? off : on);
       if (id === 'lobbyCam' && pressed) stopPreview();
-      toast(pressed ? off : on);
+      toast(t(pressed ? off : on));
     };
   }
 
@@ -179,8 +182,8 @@ export function setupUI({ $ }) {
   }
 
   function roomChanged(room) {
-    const name = room?.name || 'Meeting';
-    $('roomTitle').textContent = name; $('lobbyTitle').textContent = room ? name : 'No meeting selected';
+    const name = room?.name || t('Meeting');
+    $('roomTitle').textContent = name; $('lobbyTitle').textContent = room ? name : t('No meeting selected');
     document.title = `${name} · FYP Streaming Lab`;
     $('lockBadge').hidden = !room?.locked;
   }
@@ -192,7 +195,7 @@ export function setupUI({ $ }) {
   // ---- Styled confirmation, used for "End meeting for everyone?".
   function confirmDialog({ title, text, ok }) {
     return new Promise(resolve => {
-      $('confirmTitle').textContent = title; $('confirmText').textContent = text; $('confirmOk').textContent = ok;
+      $('confirmTitle').textContent = t(title); $('confirmText').textContent = t(text); $('confirmOk').textContent = t(ok);
       $('confirmModal').hidden = false; $('confirmCancel').focus();
       const done = value => { $('confirmModal').hidden = true; $('confirmOk').onclick = $('confirmCancel').onclick = null; resolve(value); };
       $('confirmOk').onclick = () => done(true); $('confirmCancel').onclick = () => done(false);

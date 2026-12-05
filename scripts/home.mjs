@@ -25,7 +25,10 @@ try {
   const host = await context.newPage(), guest = await guestContext.newPage();
   for (const page of [host, guest]) page.on('pageerror', error => errors.push(error.message));
   await host.goto(base);
-  await host.waitForURL('**/auth?**'); await host.locator('#signupTab').click();
+  await host.waitForURL('**/auth?**');
+  await host.locator('#uiLanguage').selectOption('en');
+  await host.locator('#languageContinue').click();
+  await host.locator('#signupTab').click();
   await host.locator('#signupName').fill('Alex Morgan'); await host.locator('#signupEmail').fill(`${crypto.randomUUID()}@example.test`);
   await host.locator('#signupPassword').fill('a memorable homepage passphrase'); await host.locator('#signupForm [type=submit]').click();
   await host.waitForURL(base + '/'); await host.waitForFunction(() => !document.querySelector('#newMeeting').disabled);
