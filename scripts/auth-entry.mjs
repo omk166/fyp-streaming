@@ -44,6 +44,7 @@ try {
   await page.locator('#join').waitFor({ state: 'visible' });
   await page.waitForFunction(() => !document.querySelector('#join').disabled);
   assert.equal(await page.locator('#username').inputValue(), 'Account Alice');
+  assert.equal(await page.locator('#preferredLanguage').inputValue(), 'eng_Latn');
   assert.equal(await page.locator('#username').getAttribute('readonly'), '');
   await page.locator('#join').click();
   await page.waitForFunction(() => window.lab?.joined);
@@ -63,7 +64,16 @@ try {
   await guest.locator('#guestForm [type=submit]').click();
   await guest.waitForURL(base + target);
   assert.equal(await guest.locator('#join').textContent(), 'الانضمام إلى الغرفة');
+  for (const id of ['preferredLanguage', 'transcriptionLanguage']) {
+    assert.deepEqual(await guest.locator(`#${id} option`).evaluateAll(options => options.map(option => option.value)), ['eng_Latn', 'apc_Arab']);
+    assert.equal(await guest.locator(`#${id}`).inputValue(), 'apc_Arab');
+  }
+  await guest.locator('#preferredLanguage').selectOption('eng_Latn');
+  assert.equal(await guest.locator('#transcriptionLanguage').inputValue(), 'eng_Latn');
+  await guest.reload();
+  assert.equal(await guest.locator('html').getAttribute('lang'), 'ar');
   assert.equal(await guest.locator('#preferredLanguage').inputValue(), 'eng_Latn');
+  assert.equal(await guest.locator('#transcriptionLanguage').inputValue(), 'eng_Latn');
   await guest.locator('#join').click();
   for (const endpoint of [page, guest]) await endpoint.waitForFunction(() => window.lab?.joined && window.lab.consumers.size === 2);
   await page.waitForFunction(() => document.querySelector('#participants').textContent.includes('Guest Bob (Guest)'));

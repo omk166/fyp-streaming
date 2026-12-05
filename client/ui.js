@@ -1,4 +1,4 @@
-import { t } from '../public/ui-language.js';
+import { getUiLanguage, t } from '../public/ui-language.js';
 
 // Presentation-only behaviour for the meeting page: lobby, panels, popovers, toasts and small indicators.
 // Media, signalling and permissions stay in main.js and the feature modules; this file only reads the DOM they update.
@@ -143,20 +143,25 @@ export function setupUI({ $ }) {
   $('settingsModal').addEventListener('click', event => { if (event.target === $('settingsModal')) closeSettings(); });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('settingsModal').hidden) closeSettings(); });
 
-  // ---- Preferred language: chosen in the lobby, remembered on this device, and used as the caption language.
-  // (When translated captions/speech arrive, this is also the language people will hear.)
-  // Values are Omnilingual ASR codes; only English or Arabic, one at a time (mixed speech is not supported yet).
-  // 'ar'/'en' were saved before transcription moved to Omnilingual ASR; the old Modern Standard Arabic choice is now Arabic.
+  // The interface language supplies the initial speech choice. An explicit meeting choice takes priority.
+  const speechCodes = new Map([['en', 'eng_Latn'], ['ar', 'apc_Arab'], ['arb_Arab', 'apc_Arab']]);
+  const preferredLanguage = $('preferredLanguage');
+  const supportedSpeech = new Set([...preferredLanguage.options].map(option => option.value));
+  let savedSpeech;
   try {
-    const stored = localStorage.getItem('preferred-language'), saved = { ar: 'apc_Arab', en: 'eng_Latn', arb_Arab: 'apc_Arab' }[stored] || stored;
-    if (saved && [...$('preferredLanguage').options].some(o => o.value === saved)) $('preferredLanguage').value = saved;
+    const stored = localStorage.getItem('preferred-language');
+    savedSpeech = speechCodes.get(stored) ?? stored;
   } catch {}
+  const uiSpeech = speechCodes.get(getUiLanguage());
+  if (supportedSpeech.has(uiSpeech)) preferredLanguage.value = uiSpeech;
+  if (supportedSpeech.has(savedSpeech)) preferredLanguage.value = savedSpeech;
+
   const syncLanguage = (from, to) => {
     $(to).value = $(from).value;
     try { localStorage.setItem('preferred-language', $(from).value); } catch {}
   };
-  $('transcriptionLanguage').value = $('preferredLanguage').value;
-  $('preferredLanguage').addEventListener('change', () => syncLanguage('preferredLanguage', 'transcriptionLanguage'));
+  $('transcriptionLanguage').value = preferredLanguage.value;
+  preferredLanguage.addEventListener('change', () => syncLanguage('preferredLanguage', 'transcriptionLanguage'));
   $('transcriptionLanguage').addEventListener('change', () => syncLanguage('transcriptionLanguage', 'preferredLanguage'));
 
   // Private-message notices appear as toasts.
