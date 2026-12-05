@@ -29,6 +29,12 @@ try {
   await page.waitForURL('**/auth?**');
   assert.equal(new URL(page.url()).searchParams.get('next'), target.split('#')[0]);
   assert.equal(new URL(page.url()).hash, testRoom.fragment);
+  await page.waitForFunction(() => !document.body.inert);
+  assert.equal(await page.locator('#authStep').isHidden(), true);
+  assert.equal(await page.locator('#languageHeading [lang=en]').textContent(), 'Pick your preferred language');
+  await page.locator('#languageHeading [lang=ar]').waitFor();
+  assert.equal(await page.locator('#languageHeading').textContent(), 'اختر لغتك المفضّلة');
+  await page.locator('#uiLanguage').selectOption('en');
   await page.locator('#signupTab').click();
   await page.locator('#signupName').fill('Account Alice');
   await page.locator('#signupEmail').fill(email);
@@ -38,16 +44,39 @@ try {
   await page.locator('#join').waitFor({ state: 'visible' });
   await page.waitForFunction(() => !document.querySelector('#join').disabled);
   assert.equal(await page.locator('#username').inputValue(), 'Account Alice');
+  assert.equal(await page.locator('#preferredLanguage').inputValue(), 'eng_Latn');
   assert.equal(await page.locator('#username').getAttribute('readonly'), '');
   await page.locator('#join').click();
   await page.waitForFunction(() => window.lab?.joined);
-  const guestContext = await browser.newContext();
+  const guestContext = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
   const guest = await guestContext.newPage(); guest.on('pageerror', error => errors.push(error.message));
   await guest.goto(base + target);
+  await guest.waitForFunction(() => !document.body.inert);
+  assert.equal(await guest.locator('#languageHeading span').evaluate(el => getComputedStyle(el).animationName), 'none');
+  await guest.locator('#uiLanguage').selectOption('ar');
+  assert.equal(await guest.locator('html').getAttribute('dir'), 'rtl');
+  assert.equal(await guest.locator('#signupTab').textContent(), 'إنشاء حساب');
+  await guest.reload();
+  await guest.waitForFunction(() => !document.body.inert);
+  assert.equal(await guest.locator('#languageStep').isHidden(), true);
+  assert.equal(await guest.locator('#guestTab').textContent(), 'ضيف');
   await guest.locator('#guestTab').click();
   await guest.locator('#guestName').fill('Guest Bob');
   await guest.locator('#guestForm [type=submit]').click();
   await guest.waitForURL(base + target);
+  await guest.waitForFunction(() => !document.body.inert);
+  assert.equal(await guest.locator('#join').textContent(), 'الانضمام إلى الغرفة');
+  for (const id of ['preferredLanguage', 'transcriptionLanguage']) {
+    assert.deepEqual(await guest.locator(`#${id} option`).evaluateAll(options => options.map(option => option.value)), ['eng_Latn', 'apc_Arab']);
+    assert.equal(await guest.locator(`#${id}`).inputValue(), 'apc_Arab');
+  }
+  await guest.locator('#preferredLanguage').selectOption('eng_Latn');
+  assert.equal(await guest.locator('#transcriptionLanguage').inputValue(), 'eng_Latn');
+  await guest.reload();
+  await guest.waitForFunction(() => !document.body.inert);
+  assert.equal(await guest.locator('html').getAttribute('lang'), 'ar');
+  assert.equal(await guest.locator('#preferredLanguage').inputValue(), 'eng_Latn');
+  assert.equal(await guest.locator('#transcriptionLanguage').inputValue(), 'eng_Latn');
   await guest.locator('#join').click();
   for (const endpoint of [page, guest]) await endpoint.waitForFunction(() => window.lab?.joined && window.lab.consumers.size === 2);
   await page.waitForFunction(() => document.querySelector('#participants').textContent.includes('Guest Bob (Guest)'));
@@ -92,5 +121,14 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
   await guest.locator('#leave').click();
+  await guest.waitForURL(base + '/');
+  await guest.waitForFunction(() => !document.body.inert);
+  assert.equal(await guest.locator('#newMeeting').innerText(), 'ابدأ اجتماعًا جديدًا');
+  await guest.getByRole('link', { name: 'تغيير اللغة' }).click();
+  await guest.waitForFunction(() => !document.body.inert);
+  await guest.locator('#uiLanguage').selectOption('en');
+  await guest.waitForURL(base + '/');
+  await guest.waitForFunction(() => !document.body.inert);
+  assert.equal(await guest.locator('html').getAttribute('lang'), 'en');
   console.log('PASS: separate entry page, signup, email login errors/recovery, guest, preserved room link, session persistence, account/guest media and chat, server identity enforcement, rejected anonymous/cross-origin sockets, logout and cross-tab logout cleanup, mobile layout. Google protocol is tested separately with a mocked provider.');
 } finally { await browser.close(); }

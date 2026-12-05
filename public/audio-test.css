@@ -1,0 +1,9 @@
+body{font:16px system-ui;background:#101827;color:#edf4ff;margin:0;padding:24px 16px}main{max-width:1100px;margin:auto}h1{margin:0 0 6px}p,li{color:#b8c9df}a{color:#b5f1dd}
+button,select{font:inherit;padding:9px 12px;border-radius:6px;border:1px solid #70849c;margin:4px 4px 4px 0;cursor:pointer;background:#b5f1dd;color:#101827}button:disabled{opacity:.4;cursor:default}button.secondary{background:#28415f;color:#edf4ff}
+.panel{padding:16px;background:#1d2a3d;border-radius:10px;margin:16px 0}.panel h2{margin-top:0}.note{font-size:14px}.warn{color:#ffdd88}.error{color:#ffad9e}
+.script{font-size:20px;line-height:1.5;color:#edf4ff;background:#101827;border-radius:8px;padding:14px;border:2px solid #28415f}.script.reading{border-color:#b5f1dd}
+.takes{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}.take{background:#101827;border-radius:8px;padding:12px;min-width:0}.take h3{margin:0 0 6px}
+.meter{height:10px;background:#28415f;border-radius:5px;overflow:hidden;margin:8px 0}.meter span{display:block;height:100%;width:0;background:#b5f1dd;transition:width .08s}
+.take audio{width:100%;margin-top:6px}.take canvas{width:100%;height:70px;background:#0b1220;border-radius:6px;margin-top:6px}.cue{font-weight:600;min-height:1.4em}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{border-bottom:1px solid #28415f;padding:8px;text-align:left;vertical-align:top}th{color:#edf4ff}td{color:#b8c9df}td.na{color:#ffdd88;font-style:italic}.table-wrap{overflow-x:auto}
+label{display:inline-block;margin-right:14px}fieldset{border:1px solid #70849c;border-radius:8px}

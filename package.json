@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "build": "esbuild client/main.js --bundle --format=esm --outfile=public/bundle.js && node scripts/build-audio.mjs",
+    "build": "node scripts/build-ui.mjs && node scripts/build-audio.mjs",
     "audio:models": "node scripts/audio-models.mjs --deepfilter-wasm=workadventure",
     "test:audio-ui": "node scripts/audio-processing.mjs",
     "audio:bench": "node scripts/audio-bench.mjs",
@@ -45,6 +45,8 @@
     "google-auth-library": "11.3.4",
     "mediasoup": "^3.19.0",
     "mediasoup-client": "^3.18.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "ws": "^8.18.0"
   },
   "devDependencies": {

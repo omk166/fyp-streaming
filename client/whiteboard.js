@@ -1,9 +1,10 @@
+import { t } from '../public/ui-language.js';
 export function setupWhiteboard({ $, state, rpc }) {
   const canvas = $('boardCanvas'), ctx = canvas.getContext('2d');
   let revision, items = [], draft = null, pointer = null;
   const pending = new Map();
   const freehand = tool => ['pencil', 'marker', 'highlighter', 'eraser'].includes(tool);
-  const message = text => { $('boardMessage').textContent = text; };
+  const message = text => { $('boardMessage').textContent = t(text); };
   function draw(item) {
     const points = item.pts.map(([x, y]) => [x * canvas.width, y * canvas.height]);
     const [a, b] = [points[0], points.at(-1)];
@@ -108,7 +109,7 @@ export function setupWhiteboard({ $, state, rpc }) {
       : 'Drag to draw with solid ink. Hold Shift for a square or circle.');
   };
   $('boardUndo').onclick = () => act('whiteboardUndo');
-  $('boardClear').onclick = () => { if (confirm('Clear the whiteboard for everyone? This cannot be undone.')) act('whiteboardClear'); };
+  $('boardClear').onclick = () => { if (confirm(t('Clear the whiteboard for everyone? This cannot be undone.'))) act('whiteboardClear'); };
   $('boardSave').onclick = () => {
     cancel(); canvas.toBlob(blob => {
       if (!blob) return;

@@ -10,7 +10,7 @@ COPY recording.js ./
 COPY transcription.js transcript-correction.js chat.js ./
 COPY whiteboard.js ./
 COPY audio-test.js ./
-COPY scripts/build-audio.mjs scripts/audio-models.mjs ./scripts/
+COPY scripts/build-ui.mjs scripts/build-audio.mjs scripts/audio-models.mjs ./scripts/
 COPY client ./client
 COPY public ./public
 RUN npm run build
