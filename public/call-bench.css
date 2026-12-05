@@ -1,0 +1,6 @@
+body{font:16px system-ui;background:#101827;color:#edf4ff;margin:0;padding:24px 16px}main{max-width:900px;margin:auto}h1{margin:0 0 6px}p,li{color:#b8c9df}a{color:#b5f1dd}code{color:#edf4ff}
+button,select,input[type=text]{font:inherit;padding:9px 12px;border-radius:6px;border:1px solid #70849c;margin:4px 4px 4px 0;background:#b5f1dd;color:#101827}button{cursor:pointer}button:disabled{opacity:.4;cursor:default}button.secondary,select,input[type=text]{background:#28415f;color:#edf4ff}
+select,input[type=text]{max-width:100%;min-width:min(320px,100%)}.panel{padding:16px;background:#1d2a3d;border-radius:10px;margin:16px 0}.panel h2{margin-top:0}.note{font-size:14px}.warn{color:#ffdd88}.error{color:#ffad9e}
+.field{display:block;margin:10px 0}.field span{display:block;font-size:14px;color:#b8c9df}
+.meter{height:10px;background:#28415f;border-radius:5px;overflow:hidden;margin:4px 0 10px}.meter span{display:block;height:100%;width:0;background:#b5f1dd;transition:width .08s}
+.progress{height:6px;background:#28415f;border-radius:3px;overflow:hidden}.progress span{display:block;height:100%;width:0;background:#edf4ff}

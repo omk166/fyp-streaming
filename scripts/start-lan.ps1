@@ -20,7 +20,9 @@ try {
     }
     $nodePath = Join-Path (Get-Location) '../.tools/node-v22.23.4-win-x64/node.exe'
     if (-not (Test-Path $nodePath)) { $nodePath = (Get-Command node -ErrorAction Stop).Source }
-    & $nodePath node_modules/esbuild/bin/esbuild client/main.js --bundle --format=esm --outfile=public/bundle.js
+    & $nodePath scripts/build-ui.mjs
+    if ($LASTEXITCODE -ne 0) { throw 'Client build failed.' }
+    & $nodePath scripts/build-audio.mjs
     if ($LASTEXITCODE -ne 0) { throw 'Client build failed.' }
     $names = @('HOST', 'PORT', 'MEDIA_IP', 'ANNOUNCED_ADDRESS', 'MEDIA_PORT', 'TLS_CERT', 'TLS_KEY')
     $previous = @{}

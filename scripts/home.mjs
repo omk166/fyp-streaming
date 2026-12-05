@@ -26,8 +26,8 @@ try {
   for (const page of [host, guest]) page.on('pageerror', error => errors.push(error.message));
   await host.goto(base);
   await host.waitForURL('**/auth?**');
+  await host.waitForFunction(() => !document.body.inert);
   await host.locator('#uiLanguage').selectOption('en');
-  await host.locator('#languageContinue').click();
   await host.locator('#signupTab').click();
   await host.locator('#signupName').fill('Alex Morgan'); await host.locator('#signupEmail').fill(`${crypto.randomUUID()}@example.test`);
   await host.locator('#signupPassword').fill('a memorable homepage passphrase'); await host.locator('#signupForm [type=submit]').click();
@@ -41,6 +41,7 @@ try {
   const legacy = new URL(invitation); legacy.pathname = '/';
   await guest.goto(legacy.href); await guest.waitForURL('**/meeting?**');
   assert.equal(new URL(guest.url()).hash, new URL(invitation).hash);
+  await guest.waitForFunction(() => !document.body.inert);
   await guest.locator('#synthetic').evaluate(box => { box.checked = true; }); await guest.locator('#join').click(); await guest.waitForFunction(() => window.lab.joined);
   await host.evaluate(() => window.testMeetingSocket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ event: 'transcriptSegment', data: { id: 'test-caption', username: 'Alex', peerId: 'test', start: 0, end: 1000, text: 'Project notes are ready.' } }) })));
   await host.locator('#leave').click(); await host.waitForURL(base + '/'); await host.waitForFunction(() => document.querySelectorAll('#historyRows tr').length === 1);
@@ -62,6 +63,7 @@ try {
   await guest.locator('#meetingName').fill('Weekly sync'); await guest.locator('#joinMeeting').click();
   await guest.locator('#feedback').waitFor({ state: 'visible' }); assert.match(await guest.locator('#feedback').textContent(), /invitation/i);
   await guest.locator('#invitationCode').fill(code); await guest.locator('#joinMeeting').click(); await guest.waitForURL('**/meeting?**');
+  await guest.waitForFunction(() => !document.body.inert);
   await guest.locator('#synthetic').evaluate(box => { box.checked = true; }); await guest.locator('#join').click(); await guest.waitForFunction(() => window.lab.joined);
   await guest.locator('#leave').click(); await guest.waitForURL(base + '/'); await guest.waitForFunction(() => document.querySelectorAll('#historyRows tr').length === 2);
   await host.reload(); await host.waitForFunction(() => document.querySelectorAll('#historyRows tr').length === 2);

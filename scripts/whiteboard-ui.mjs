@@ -6,12 +6,18 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { chromium } from 'playwright';
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
 import { createWhiteboard } from '../whiteboard.js';
 
-const markup = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-const styles = markup.match(/<style>([\s\S]*?)<\/style>/)[1];
-const panel = markup.slice(markup.indexOf('<section id="boardPanel"'), markup.indexOf('<!-- end whiteboard -->'));
-const client = await readFile(new URL('../client/whiteboard.js', import.meta.url), 'utf8');
+const [markup, styles, bundle] = await Promise.all([
+  readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
+  readFile(new URL('../public/meeting-shell.css', import.meta.url), 'utf8'),
+  build({ entryPoints: [fileURLToPath(new URL('../client/whiteboard.js', import.meta.url))], bundle: true, format: 'esm', write: false }),
+]);
+const panel = markup.match(/<section id="boardPanel"[^>]*>[\s\S]*?<\/section>/)?.[0];
+assert.ok(panel, 'Build the React meeting view before running the whiteboard test.');
+const client = bundle.outputFiles[0].text;
 const html = `<!doctype html><style>${styles}</style><main><button id="boardToggle">Whiteboard</button>${panel}</main>
 <script type="module">
 import { setupWhiteboard } from '/client.js';

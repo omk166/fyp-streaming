@@ -16,7 +16,6 @@ function showAuth(language, focus = false) {
   applyUiLanguage(language);
   languageStep.hidden = true;
   $('authStep').hidden = false;
-  document.querySelector('.footnote').hidden = false;
   initAuth();
   if (focus) $('title').focus();
 }
@@ -24,9 +23,7 @@ function showAuth(language, focus = false) {
 if (savedLanguage && !languageChange) {
   showAuth(savedLanguage);
 } else {
-  if (savedLanguage) languageSelect.value = savedLanguage;
-  languageStep.onsubmit = event => {
-    event.preventDefault();
+  languageSelect.onchange = () => {
     const language = languageSelect.value;
     saveUiLanguage(language);
     if (params.get('language') === 'home') {
