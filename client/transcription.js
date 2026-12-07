@@ -41,23 +41,20 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
   const gate = createLevelGate();
   let skipped = 0, otherVoices = 0;
   const render = () => {
-    const active = current.phase === 'recording', pending = current.phase === 'consent', finishing = current.phase === 'finishing', owner = state.room?.role === 'owner';
+    const active = current.phase === 'recording', finishing = current.phase === 'finishing', owner = state.room?.role === 'owner';
     $('transcriptionStatus').dataset.active = String(active);
-    $('transcriptionStatus').textContent = t(finishing ? 'Finishing: each computer is transcribing its remaining speech…' : active ? 'Transcription active' : pending ? 'Waiting for everyone to agree…' : 'Transcription stopped');
+    $('transcriptionStatus').textContent = t(finishing ? 'Finishing: each computer is transcribing its remaining speech…' : active ? 'Transcription active' : 'Transcription stopped');
     $('transcriptionService').textContent = health.status === 'ready' ? `Speech recognized on this computer: ${health.model} (${health.device}).${health.languageHints === false ? ' This model detects the language itself, so the language choice does not change it.' : ''}`
       : health.status === 'unknown' || !speech ? t('Speech is recognized on each participant’s own computer.') : speechProblem(health, speech.url, location.origin);
     if (health.status === 'ready') $('transcriptionService').textContent += { on: ' Only your voice is captioned: other people talking near your microphone are left out.',
       unavailable: ' The voice filter did not load (see the speech service window), so people talking near your microphone may be captioned too.' }[health.voiceFilter] || '';
-    $('transcriptionConsentNote').textContent = health.status === 'unknown' || health.status === 'ready' || !speech ? '' : speechProblem(health, speech.url, location.origin);
-    // The meeting server sends the text to Google to correct it: say so wherever people decide or watch.
+    // The meeting server sends the text to Google to correct it: say so where people watch.
     const corrected = current.correction ? correctionNotice(current.correction.model) : '';
-    for (const note of ['transcriptionCorrection', 'transcriptionConsentCorrection']) { $(note).textContent = corrected; $(note).hidden = !corrected; }
-    $('transcriptionStart').hidden = !owner || active || pending || finishing;
+    $('transcriptionCorrection').textContent = corrected; $('transcriptionCorrection').hidden = !corrected;
+    $('transcriptionStart').hidden = !owner || active || finishing;
     $('transcriptionStart').disabled = !state.joined || !globalThis.AudioWorkletNode;
-    $('transcriptionStop').hidden = !owner || (!active && !pending && !finishing);
+    $('transcriptionStop').hidden = !owner || (!active && !finishing);
     $('transcriptionStop').disabled = finishing;
-    $('transcriptionConsent').hidden = !state.joined || !pending || current.approvedPeerIds?.includes(state.peerId);
-    $('transcriptionWithdraw').hidden = !state.joined || (!active && !finishing);
     for (const format of ['txt', 'srt']) $(`transcript-${format}`).disabled = !segments.size;
   };
   // Only checked when transcription is about to involve this person: on a deployed site the browser may ask
@@ -165,12 +162,15 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
   }
   function update(next) {
     if (next.id && next.id !== current.id) { segments.clear(); $('transcript').replaceChildren(); $('transcriptionWarning').textContent = ''; skipped = otherVoices = 0; progress(); }
-    const asked = next.phase === 'consent' && current.phase !== 'consent' && !next.approvedPeerIds?.includes(state.peerId);
+    const started = next.phase === 'recording' && (current.phase !== 'recording' || next.id !== current.id);
     current = next; for (const entry of next.segments || []) segment(entry);
     render();
     if (current.phase === 'recording') startCapture();
     else if (current.phase === 'idle') { stopCapture(); cancelQueue(); }
-    if (asked && state.joined) checkService().catch(() => {});
+    if (started && state.joined) {
+      notice(t('Transcription started. Your speech is turned into text and shared with everyone in this call.'));
+      checkService().then(problem => { if (problem && current.phase === 'recording') warning(problem); }).catch(() => {});
+    }
     if (next.reason) notice(next.reason);
   }
   const act = async (method, data, needsSpeech = false) => {
@@ -184,8 +184,6 @@ export function setupTranscription({ $, state, rpc, microphone, notice, createSp
     } catch (error) { notice(error.message); if (current.phase === 'idle') stopCapture(); }
   };
   $('transcriptionStart').onclick = () => act('transcriptionRequest', {}, true);
-  $('transcriptionAllow').onclick = () => act('transcriptionConsent', { id: current.id, allow: true }, true);
-  $('transcriptionDecline').onclick = $('transcriptionWithdraw').onclick = () => act('transcriptionConsent', { id: current.id, allow: false });
   $('transcriptionStop').onclick = () => act('transcriptionStop', { id: current.id });
   for (const format of ['txt', 'srt']) $(`transcript-${format}`).onclick = () => {
     const url = URL.createObjectURL(new Blob([exportTranscript([...segments.values()], format)], { type: 'text/plain;charset=utf-8' }));

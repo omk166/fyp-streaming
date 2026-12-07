@@ -455,9 +455,6 @@ function MeetingCall() {
               <button id="transcriptionStop" className="secondary" hidden>
                 Stop transcription
               </button>
-              <button id="transcriptionWithdraw" className="secondary" hidden>
-                Withdraw consent &amp; stop
-              </button>
             </div>
             <p id="transcriptionQueue" className="muted" role="status"></p>
             <p id="transcriptionWarning" className="warning" role="alert"></p>
@@ -684,37 +681,6 @@ function MeetingDialogs() {
             </button>
             <button id="recordAllow" className="primary">
               Allow recording
-            </button>
-          </div>
-        </div>
-      </div>
-      <div
-        id="transcriptionConsent"
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="transcriptionConsentTitle"
-        hidden
-      >
-        <div className="modal-card">
-          <span className="modal-icon">
-            <svg className="ic">
-              <use href="#i-cc" />
-            </svg>
-          </span>
-          <h2 id="transcriptionConsentTitle">Live transcription</h2>
-          <p>
-            The host wants to transcribe everyone’s microphones. Your speech is recognized on your own computer
-            by its local speech service; only the text is sent, and it is shared with everyone in this call.
-          </p>
-          <p id="transcriptionConsentCorrection" hidden></p>
-          <p id="transcriptionConsentNote" className="warning" role="alert"></p>
-          <div className="modal-actions">
-            <button id="transcriptionDecline" className="secondary">
-              Decline
-            </button>
-            <button id="transcriptionAllow" className="primary">
-              Allow transcription
             </button>
           </div>
         </div>

@@ -9,23 +9,21 @@ function fixture(options = {}) {
   const peers = new Set([owner, guest]), events = [];
   const room = createTranscription({ peers, publish: (event, data) => events.push({ event, data }), now: () => 10000, ...options });
   const text = (seq = 0, value = 'مرحبا hello') => ({ id: room.snapshot().id, seq, offset: 0, duration: 4000, text: value });
-  const start = () => { room.request(owner); room.consent(guest, room.snapshot().id, true); };
+  const start = () => { room.request(owner); };
   return { room, owner, guest, peers, events, text, start };
 }
 
-test('requires the owner and everyone’s consent before accepting text', () => {
+test('only the owner starts transcription, and it starts without asking anyone', () => {
   const f = fixture();
   try {
     assert.throws(() => f.room.request(f.guest));
     f.room.request(f.owner);
-    assert.throws(() => f.room.text(f.owner, f.text()), /consent/);
-    f.room.consent(f.guest, f.room.snapshot().id, true);
     assert.equal(f.room.snapshot().phase, 'recording');
-    assert.throws(() => f.room.text({ id: 'outsider' }, f.text()), /consent/);
-    assert.throws(() => f.room.text(f.owner, { ...f.text(), id: 'old-session' }), /consent/);
-    f.room.consent(f.guest, f.room.snapshot().id, false);
-    assert.equal(f.room.snapshot().phase, 'idle');
-    assert.throws(() => f.room.text(f.owner, f.text()), /consent/);
+    assert.deepEqual(f.room.text(f.guest, f.text()), { accepted: true });
+    assert.throws(() => f.room.text({ id: 'outsider' }, f.text()), /not running/);
+    assert.throws(() => f.room.text(f.owner, { ...f.text(), id: 'old-session' }), /not running/);
+    f.room.failed(f.guest, f.room.snapshot().id);
+    assert.equal(f.room.snapshot().phase, 'recording', 'one computer failing does not stop the others');
   } finally { f.room.dispose(); }
 });
 
@@ -49,11 +47,15 @@ test('shares mixed text under the server identity and rejects replays and malfor
   } finally { f.room.dispose(); }
 });
 
-test('new arrival stops transcription and a fresh session starts clean', () => {
+test('a new arrival joins the running transcription and a fresh session starts clean', () => {
   const f = fixture();
   try {
-    f.start(); f.room.text(f.owner, f.text());
-    f.room.beforeJoin(); assert.equal(f.room.snapshot().phase, 'idle');
+    f.start(); const id = f.room.snapshot().id; f.room.text(f.owner, f.text());
+    const late = { id: 'late', username: 'Late', role: 'guest' };
+    f.room.beforeJoin(); f.peers.add(late); f.room.membershipChanged();
+    assert.equal(f.room.snapshot().id, id);
+    assert.deepEqual(f.room.text(late, f.text()), { accepted: true });
+    f.room.stop(f.owner, id); for (const peer of f.peers) f.room.flushed(peer, id);
     f.start(); assert.deepEqual(f.room.snapshot().segments, []);
     assert.deepEqual(f.room.text(f.owner, f.text()), { accepted: true }, 'sequence numbers restart with the session');
   } finally { f.room.dispose(); }
@@ -68,7 +70,7 @@ test('normal stop waits for every computer to finish its remaining speech', () =
     assert.ok(f.events.some(e => e.event === 'transcriptionFlush' && e.data.id === id));
     f.room.text(f.owner, f.text(1, 'late but captured before stop'));
     f.room.flushed(f.owner, id);
-    assert.throws(() => f.room.text(f.owner, f.text(2, 'after flush')), /consent/);
+    assert.throws(() => f.room.text(f.owner, f.text(2, 'after flush')), /not running/);
     assert.equal(f.room.snapshot().phase, 'finishing');
     f.room.text(f.guest, f.text(0, 'guest last words'));
     f.room.flushed(f.guest, id);
@@ -145,7 +147,7 @@ test('stop waits for corrections on their way, and one from an earlier session i
     assert.equal(f.room.snapshot().phase, 'idle');
     assert.deepEqual(f.room.snapshot().segments.map(s => s.text), ['Last words.']);
 
-    f.start(); f.room.text(f.owner, f.text(0, 'old')); f.room.beforeJoin(); f.start();
+    f.start(); f.room.text(f.owner, f.text(0, 'old')); f.room.memberLeft(f.owner.id); f.start();
     calls[1]({ text: 'Old.', changed: true }); await tick();
     assert.ok(!f.events.some(e => e.event === 'transcriptSegment' && /old/i.test(e.data.text)));
   } finally { f.room.dispose(); }

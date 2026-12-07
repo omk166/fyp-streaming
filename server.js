@@ -19,7 +19,7 @@ import { createAudioTest } from './audio-test.js';
 // (speech/service.py) and only text to this server. Override for tests or a non-default port.
 const speechService = new URL(process.env.LOCAL_SPEECH_URL || 'http://127.0.0.1:8765').origin;
 // Recognized text is corrected by Gemini when GEMINI_API_KEY is set (CAPTION_CORRECTION=off turns it off).
-// Participants are told before they agree to transcription. GEMINI_API_URL is for tests only.
+// Participants are told this in the transcript panel. GEMINI_API_URL is for tests only.
 const correctionModel = process.env.CAPTION_CORRECTION_MODEL || DEFAULT_CORRECTION_MODEL;
 const corrector = process.env.GEMINI_API_KEY && process.env.CAPTION_CORRECTION !== 'off' ? { model: correctionModel,
   // Captions wait for their correction, so a slow answer is given up after 4 s (answered pieces took 0.5-1.9 s).
@@ -173,7 +173,6 @@ async function action(peer, method, data) {
       broadcast(room, null, method, result); return {};
     }
     case 'transcriptionRequest': return room.transcription.request(peer);
-    case 'transcriptionConsent': return room.transcription.consent(peer, data.id, data.allow);
     case 'transcriptionStop': return room.transcription.stop(peer, data.id);
     case 'transcriptionText': return room.transcription.text(peer, data);
     case 'transcriptionFlushed': return room.transcription.flushed(peer, data.id);

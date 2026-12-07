@@ -2,7 +2,7 @@ import { createRoomRecording } from './recording.js';
 import { CORRECTION_LANGUAGES } from './transcript-correction.js';
 
 // Speech recognition runs on each participant's own computer (speech/service.py, Omnilingual ASR).
-// Audio never reaches this server: browsers send only recognized text, and the server enforces consent,
+// Audio never reaches this server: browsers send only recognized text, and the server
 // stamps the authenticated speaker and shares the text with the room.
 const FINISH_TIMEOUT_MS = 120000; // Local recognition may lag behind speech on slower computers.
 // Optional correction (transcript-correction.js): each caption is held until Gemini's correction comes back (about
@@ -40,7 +40,7 @@ export function createTranscription({ peers, publish, now = Date.now, finishTime
     if (finishing) clearTimeout(finishing.timer);
     finishing = null;
   };
-  const policy = createRoomRecording({ peers, now, publish(data) {
+  const policy = createRoomRecording({ peers, now, requireConsent: false, publish(data) {
     if (data.phase === 'idle') cancel();
     publish('transcriptionState', { ...data, segments: shared(), correction,
       reason: data.reason?.replaceAll('recording', 'transcription').replaceAll('Recording', 'Transcription') });
@@ -94,11 +94,9 @@ export function createTranscription({ peers, publish, now = Date.now, finishTime
       if (!peers.has(peer) || peer.role !== 'owner' || policy.snapshot().phase !== 'idle') throw Error('Only the owner can start an idle transcription session');
       history = []; sequences.clear(); speakers.clear(); held.clear(); return policy.request(peer);
     },
-    consent: policy.consent,
     stop(peer, id) {
       const active = policy.snapshot();
-      if (!peers.has(peer) || peer.role !== 'owner' || active.id !== id || !['consent', 'recording'].includes(active.phase)) throw Error('Only the owner can stop the current transcription');
-      if (active.phase === 'consent') return policy.stop(peer, id);
+      if (!peers.has(peer) || peer.role !== 'owner' || active.id !== id || active.phase !== 'recording') throw Error('Only the owner can stop the current transcription');
       if (finishing) return snapshot();
       finishing = { peer, id, waiting: new Set([...peers].map(p => p.id)) };
       finishing.timer = setTimeout(() => {
@@ -116,12 +114,13 @@ export function createTranscription({ peers, publish, now = Date.now, finishTime
     },
     failed(peer, id) {
       if (!peers.has(peer) || policy.snapshot().id !== id) throw Error('No matching transcription session');
-      return policy.consent(peer, id, false);
+      publish('transcriptionWarning', { message: 'A participant’s computer could not capture their speech, so it is missing from the transcript.' });
+      finishing?.waiting.delete(peer.id); maybeFinish(); return {};
     },
     // One recognized speech segment from a participant's own computer.
     text(peer, data) {
       const active = policy.snapshot();
-      if (!peers.has(peer) || active.phase !== 'recording' || active.id !== data?.id || !active.approvedPeerIds.includes(peer.id) || (finishing && !finishing.waiting.has(peer.id))) throw Error('Transcription consent required');
+      if (!peers.has(peer) || active.phase !== 'recording' || active.id !== data?.id || (finishing && !finishing.waiting.has(peer.id))) throw Error('Transcription is not running for you');
       // offset is when the speech started (ms since the session began). Recognition may finish much later.
       if (!Number.isInteger(data.seq) || data.seq <= (sequences.get(peer.id) ?? -1) || !Number.isFinite(data.offset) || data.offset < 0 || data.offset > now() - active.startedAt + 1000) throw Error('Invalid speech sequence');
       if (!Number.isFinite(data.duration) || data.duration < 100 || data.duration > 40000) throw Error('Invalid speech duration');
@@ -135,7 +134,8 @@ export function createTranscription({ peers, publish, now = Date.now, finishTime
       else share(entry);
       return { accepted: true };
     },
-    beforeJoin: policy.beforeJoin, membershipChanged: policy.membershipChanged,
+    // People who join while it is running are transcribed too.
+    beforeJoin() {}, membershipChanged() {},
     memberLeft(id) { if (finishing) finishing.waiting.delete(id); policy.memberLeft(id); maybeFinish(); },
     dispose() { cancel(); history = []; held.clear(); policy.dispose(); },
   };

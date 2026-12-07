@@ -5,7 +5,7 @@ the microphone into speech windows (AudioWorklet, mono 16 kHz; see **Windows** b
 them over loopback to a local speech service, `speech/service.py`. The service runs
 Meta's [Omnilingual ASR](https://github.com/facebookresearch/omnilingual-asr) model
 `omniASR_LLM_1B_v2` by default (an 8.5 GiB download). The page then sends **only the recognized text** to the meeting
-server. The server checks consent, stamps the authenticated speaker name and shares the
+server. The server stamps the authenticated speaker name and shares the
 text with the room. No audio reaches the meeting server, and the server needs no speech
 setup.
 
@@ -45,8 +45,8 @@ npm run speech
 The service listens on `http://127.0.0.1:8765` (this computer only). The first start
 downloads the model (8.5 GiB for the default) from `dl.fbaipublicfiles.com` into
 `~/.cache/fairseq2/assets/`. Later starts only load it. `/health` reports `loading`, then
-`ready`. Until it is ready the meeting page says so and does not let you start or agree
-to transcription.
+`ready`. Until it is ready the meeting page says so and does not let you start
+transcription.
 
 **Deployed meeting site:** pages on `localhost`/`127.0.0.1` are always allowed. Any other
 site must be named, because the service refuses requests from other websites:
@@ -173,11 +173,9 @@ Limits:
 
 ## Meeting behaviour and limits
 
-- The owner requests transcription and everyone must agree, as before. Agreeing (or
-  starting) first checks that your local service is ready. Decline or withdrawal stops at
-  once and discards your computer's waiting segments. A new arrival stops the session and
-  needs fresh consent. Requests expire after two minutes, and sessions end after 30
-  minutes.
+- The owner starts transcription and it begins at once: participants are not asked, they see a
+  notice. People who join later are transcribed too. Muting the microphone keeps your speech
+  out. The owner stops it, and sessions end after 30 minutes. Recording still asks everyone.
 - Windows are recognized in order. Up to 120 windows (about six minutes of continuous
   speech) can wait. Beyond that the page skips speech and warns you.
 - **Stop** flushes each computer's partial window. The session ends when every

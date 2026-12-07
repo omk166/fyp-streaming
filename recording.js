@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 // Coordinates permission only. Media is captured locally by the consenting host's browser.
-export function createRoomRecording({ peers, publish, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+export function createRoomRecording({ peers, publish, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, requireConsent = true }) {
   let current = null, timer = null;
   const snapshot = reason => current ? { phase: current.phase, id: current.id, hostPeerId: current.hostPeerId,
     hostName: current.hostName, startedAt: current.startedAt, approvedPeerIds: [...current.approved] } : { phase: 'idle', id: null, approvedPeerIds: [], ...(reason ? { reason } : {}) };
@@ -13,7 +13,7 @@ export function createRoomRecording({ peers, publish, now = Date.now, setTimer =
   }
   function maybeStart() {
     if (!current || current.phase !== 'consent') return;
-    if ([...peers].every(peer => current.approved.has(peer.id))) {
+    if (!requireConsent || [...peers].every(peer => current.approved.has(peer.id))) {
       clearTimer(timer); current.phase = 'recording'; current.startedAt = now();
       timer = setTimer(() => stop('The 30-minute recording limit was reached. You can start a new recording.'), 30 * 60000); timer?.unref?.();
     }

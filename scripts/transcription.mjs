@@ -76,22 +76,15 @@ try {
   }
   const statusIs = (page, text) => page.waitForFunction(text => document.querySelector('#transcriptionStatus').textContent.includes(text), text);
 
-  // A model that is still loading blocks the start, with the reason shown, and nobody is asked.
+  // A model that is still loading blocks the start, with the reason shown.
   await hostPage.locator('#controls [data-panel-open=captions]').click(); await hostPage.locator('#transcriptionStart').click();
   await hostPage.waitForFunction(() => document.querySelector('#transcriptionService').textContent.includes('still loading'));
-  assert.equal(await guestPage.locator('#transcriptionConsent').isHidden(), true);
+  await statusIs(guestPage, 'stopped');
 
+  // Starting begins at once for everyone: nobody is asked.
   status = 'ready';
   await hostPage.locator('#transcriptionStart').click();
-  await guestPage.locator('#transcriptionConsent').waitFor({ state: 'visible' });
-  assert.equal(requests, 0, 'no audio is recognized before everyone agrees');
-  assert.match(await guestPage.locator('#transcriptionConsentCorrection').textContent(), /Google Gemini \(gemini-3\.5-flash-lite\)/, 'people are told before they agree');
-  await guestPage.locator('#transcriptionDecline').click();
-  await statusIs(hostPage, 'stopped');
-  assert.equal(requests, 0);
-
-  await hostPage.locator('#transcriptionStart').click();
-  await guestPage.locator('#transcriptionAllow').click();
+  await statusIs(guestPage, 'active');
   // Captions arrive already corrected by Gemini; the recognized version never reaches the pages.
   for (const page of [hostPage, guestPage]) await page.waitForFunction(() => document.querySelector('#transcript').textContent.includes('مرحبا Hello'), undefined, { timeout: 20000 });
   for (const page of [hostPage, guestPage]) {
@@ -108,7 +101,7 @@ try {
   assert.ok(!geminiRequests.some(r => /Guest|Test room owner/.test(r.text)), 'names are not sent to Gemini');
   assert.ok(requests > 0);
   assert.deepEqual([...origins], [base], 'pages call the local service directly');
-  assert.deepEqual([...languages], ['auto']);
+  assert.deepEqual([...languages], ['eng_Latn']);
   assert.ok(sessions.size === 1 && [...sessions][0], `each computer's voice filter learns per transcription: ${[...sessions]}`);
   await hostPage.waitForFunction(() => document.querySelector('#transcriptionService').textContent.includes('fake-omniASR'));
   assert.match(await hostPage.locator('#transcriptionService').textContent(), /language choice does not change it/);
@@ -117,15 +110,14 @@ try {
   const downloading = hostPage.waitForEvent('download'); await hostPage.locator('#transcript-txt').click();
   const download = await downloading; assert.match(await readFile(await download.path(), 'utf8'), /مرحبا Hello/);
 
-  // Withdrawal stops recognition at once.
-  await guestPage.locator('#controls [data-panel-open=captions]').click(); await guestPage.locator('#transcriptionWithdraw').click();
+  await hostPage.locator('#transcriptionStop').click();
   await statusIs(hostPage, 'stopped');
   const stopped = requests;
   await hostPage.waitForTimeout(4500); assert.equal(requests, stopped);
 
   // Normal stop: each computer finishes its remaining speech, then the session ends.
-  await guestPage.locator('#transcriptionLanguage').selectOption('apc_Arab');
-  await hostPage.locator('#transcriptionStart').click(); await guestPage.locator('#transcriptionAllow').click();
+  await guestPage.locator('#controls [data-panel-open=captions]').click(); await guestPage.locator('#transcriptionLanguage').selectOption('apc_Arab');
+  await hostPage.locator('#transcriptionStart').click();
   await statusIs(guestPage, 'active');
   await hostPage.waitForFunction(() => document.querySelector('#transcript').textContent.toLowerCase().includes('مرحبا hello'), undefined, { timeout: 20000 });
   await hostPage.locator('#transcriptionStop').click();
@@ -140,7 +132,7 @@ try {
   }
   assert.ok((await hostPage.evaluate(() => window.sentToServer)).some(m => m.method === 'transcriptionText'));
   assert.deepEqual(errors, []);
-  console.log('Transcription UI passed: local service status, consent, local recognition, text-only relay, Gemini correction with context, one paragraph per speaker, export, withdrawal, normal stop, call continuity.');
+  console.log('Transcription UI passed: local service status, start without consent, local recognition, text-only relay, Gemini correction with context, one paragraph per speaker, export, normal stop, call continuity.');
 } finally {
   await browser?.close();
   if (app && app.exitCode === null) { const exited = new Promise(resolve => app.once('exit', resolve)); app.kill(); await exited; }
